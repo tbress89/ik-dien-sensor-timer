@@ -185,8 +185,25 @@ by itself. Nobody back after 10 minutes? The run is cancelled.
 
 **Beeps:** short beep = start, double beep = finish.
 
-The phone shows the time to 0.01 s, the last 10 times and your best time. **Clear results**
-starts a new list. The list is lost when the box is turned off.
+The phone shows the time to 0.01 s, the last 10 runs and the best time.
+
+**Names and leaderboard.** Under **Next runner** on the phone, type the name of the player
+who runs next, or tap a name you used before. The time of the next run is saved under that
+name. The name stays for the runs after that, so one player can do several runs in a row.
+You can already type the next name while someone is running: the running player keeps their
+own name. Leave it empty (✕) for a run that doesn't count.
+
+The **Leaderboard** shows each player's best time, fastest first, with the number of runs
+(up to 20 players; "tim" and "Tim" are the same player). **Clear all results** empties the
+list and the leaderboard. Everything is lost when the box is turned off.
+
+**Invalid runs.** Did a player skip the cone, or did someone else walk through the gate?
+Tap **Invalid** next to the run under **Last runs**. The run stays in the list, crossed
+out, but no longer counts: the leaderboard and the best time are worked out again without
+it. Tapping **Undo** counts it again. You can do this for the last 10 runs; the box
+remembers the last 200 runs for the leaderboard.
+
+After a firmware update, reload the page on the phone once.
 
 ### The phone
 

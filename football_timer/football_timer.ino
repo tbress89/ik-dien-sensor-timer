@@ -63,7 +63,10 @@ const uint32_t ADJUST_SHOW_MS    = 2000; // after turning the knob: blink, then 
 const uint32_t GATE_CLEAR_MS     = 300;  // after the start, the sensor must be clear this long before it can finish
 const uint32_t GATE_MAX_MS       = 600000; // nobody came back after 10 min -> cancel
 const uint32_t GATE_SHOW_MS      = 4500; // show the final time on the display this long, then get ready again
-const uint8_t  MAX_RESULTS       = 10;   // the phone shows this many recent times
+const uint8_t  MAX_RESULTS       = 10;   // the phone shows this many recent runs
+const uint16_t MAX_RUNS          = 200;  // the box remembers this many runs (oldest drop off)
+const uint8_t  MAX_PLAYERS       = 20;   // leaderboard size
+const uint8_t  NAME_LEN          = 16;   // max bytes in a runner's name
 
 // ================================================================
 
@@ -72,6 +75,8 @@ Preferences prefs;
 
 enum State : uint8_t { ST_IDLE, ST_ARMED, ST_RUNNING, ST_DONE };
 enum Mode : uint8_t { MODE_SHOT, MODE_GATE };
+struct Run { uint32_t id; uint32_t ms; bool invalid; char name[NAME_LEN + 1]; };  // one run
+struct Player { char name[NAME_LEN + 1]; uint32_t best; uint16_t runs; };  // leaderboard row
 struct Beep { uint16_t on, off; };   // declared up here for Arduino's auto-prototypes
 
 const char* stateName(State s) {
@@ -101,9 +106,11 @@ uint32_t lastTickSec = 99;
 
 // gate mode
 bool gateLeft = false;       // sensor has been clear since the start (player went through)
-uint32_t results[MAX_RESULTS];   // newest first, in ms
-uint8_t nResults = 0;
-uint32_t bestMs = 0;
+Run runs[MAX_RUNS];          // oldest first; the leaderboard is worked out from these
+uint16_t nRuns = 0;
+uint32_t nextRunId = 1;
+char nextName[NAME_LEN + 1] = "";   // set on the phone: who runs next
+char runName[NAME_LEN + 1] = "";    // who is running now (copied from nextName at the start)
 
 bool sensorRaw = false;      // true = sensor sees something
 uint32_t detectStart = 0;
@@ -252,27 +259,65 @@ void startAttempt(uint32_t t) {
   runStart = t;
   lastTickSec = 99;
   gateLeft = false;
+  strcpy(runName, nextName);   // the phone can already enter the next runner while this one runs
   adjustAt = 0;
   fireEvent("start");
   playPattern(BEEP_START, 1);
+}
+
+// Keep a name safe for JSON and HTML: no quotes, slashes or control characters,
+// at most NAME_LEN bytes without cutting a multi-byte letter (é, ö ...) in half.
+void cleanName(const String& in, char* out) {
+  int n = 0;
+  unsigned i = 0;
+  while (i < in.length()) {
+    uint8_t c = in[i];
+    unsigned len = c < 0x80 ? 1 : c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+    if (len == 1 && (c < 0x20 || c >= 0x80 || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' ||
+                     (n == 0 && c == ' '))) {   // skip unsafe bytes and leading spaces
+      i++;
+      continue;
+    }
+    if (n + len > NAME_LEN || i + len > in.length()) break;   // whole letters only
+    for (unsigned k = 0; k < len; k++) out[n++] = in[i + k];
+    i += len;
+  }
+  while (n > 0 && out[n - 1] == ' ') n--;     // no trailing spaces
+  out[n] = 0;
 }
 
 void finishGate(uint32_t t) {   // gate mode: player came back through the sensor
   uint32_t ms = t - runStart;
   state = ST_DONE;
   doneAt = millis();
-  if (nResults < MAX_RESULTS) nResults++;
-  for (int i = nResults - 1; i > 0; i--) results[i] = results[i - 1];
-  results[0] = ms;
-  if (bestMs == 0 || ms < bestMs) bestMs = ms;
-  Serial.printf("gate time: %lu ms\n", (unsigned long)ms);
+  if (nRuns == MAX_RUNS) {   // full: forget the oldest run
+    memmove(runs, runs + 1, (MAX_RUNS - 1) * sizeof(Run));
+    nRuns--;
+  }
+  Run& run = runs[nRuns++];
+  run.id = nextRunId++;
+  run.ms = ms;
+  run.invalid = false;
+  strcpy(run.name, runName);
+  Serial.printf("gate time: %lu ms (%s)\n", (unsigned long)ms, runName[0] ? runName : "no name");
   fireEvent("finish");
   playPattern(BEEP_FINISH, 2);
 }
 
+// Invalid runs stay in the list (crossed out) but don't count for the leaderboard.
+// Tapping again makes the run valid again.
+void toggleInvalid(uint32_t id) {
+  for (int i = 0; i < nRuns; i++) {
+    if (runs[i].id == id) {
+      runs[i].invalid = !runs[i].invalid;
+      Serial.printf("run %lu %s\n", (unsigned long)id, runs[i].invalid ? "invalid" : "valid again");
+      return;
+    }
+  }
+}
+
 void clearResults() {
-  nResults = 0;
-  bestMs = 0;
+  nRuns = 0;
 }
 
 // The knob sets the countdown in shot clock mode and the minimum time in gate mode.
@@ -410,7 +455,7 @@ void updateDisplay() {
         break;
       default: {  // ST_DONE: spell the whole seconds, e.g. 12.4 s -> "1", "2", pause
         char buf[8];
-        int len = snprintf(buf, sizeof buf, "%lu", (unsigned long)(results[0] / 1000));
+        int len = snprintf(buf, sizeof buf, "%lu", (unsigned long)(nRuns ? runs[nRuns - 1].ms / 1000 : 0));
         uint32_t p = (now - doneAt) % ((len + 1) * 650UL);
         int i = p / 650;
         segs = (i < len && p % 650 < 500) ? DIGITS[buf[i] - '0'] : SEG_BLANK;
@@ -488,7 +533,36 @@ String stateJson() {
   uint32_t el = state == ST_RUNNING ? now - runStart : 0;
 
   String j;
-  j.reserve(420);
+  // leaderboard: each player's best valid run, fastest first
+  Player lb[MAX_PLAYERS];
+  uint8_t nLb = 0;
+  uint32_t bestMs = 0;
+  for (int i = 0; i < nRuns; i++) {
+    const Run& r = runs[i];
+    if (r.invalid) continue;
+    if (bestMs == 0 || r.ms < bestMs) bestMs = r.ms;
+    if (!r.name[0]) continue;
+    int k = 0;
+    while (k < nLb && strcasecmp(lb[k].name, r.name) != 0) k++;   // "tim" and "Tim" are the same player
+    if (k == nLb) {
+      if (nLb >= MAX_PLAYERS) continue;   // leaderboard full
+      strcpy(lb[k].name, r.name);
+      lb[k].best = r.ms;
+      lb[k].runs = 0;
+      nLb++;
+    }
+    lb[k].runs++;
+    if (r.ms < lb[k].best) lb[k].best = r.ms;
+  }
+  for (int i = 1; i < nLb; i++) {   // sort by best time
+    Player p = lb[i];
+    int k = i;
+    while (k > 0 && lb[k - 1].best > p.best) { lb[k] = lb[k - 1]; k--; }
+    lb[k] = p;
+  }
+  int shown = min((int)nRuns, (int)MAX_RESULTS);
+
+  j.reserve(600 + (shown + nLb) * 56);
   j += "{\"mode\":\""; j += cfg.mode == MODE_GATE ? "gate" : "shot";
   j += "\",\"st\":\""; j += stateName(state);
   j += "\",\"ready\":"; j += ready ? "true" : "false";
@@ -497,8 +571,22 @@ String stateJson() {
   j += ",\"el\":";      j += el;
   j += ",\"best\":";    j += bestMs;
   j += ",\"res\":[";
-  for (int i = 0; i < nResults; i++) { if (i) j += ','; j += results[i]; }
-  j += "]";
+  for (int i = 0; i < shown; i++) {   // newest first
+    const Run& r = runs[nRuns - 1 - i];
+    if (i) j += ',';
+    j += "{\"id\":"; j += r.id; j += ",\"t\":"; j += r.ms;
+    j += ",\"x\":"; j += r.invalid ? "true" : "false";
+    j += ",\"n\":\""; j += r.name; j += "\"}";
+  }
+  j += "],\"runs\":"; j += nRuns;
+  j += ",\"lb\":[";
+  for (int i = 0; i < nLb; i++) {
+    const Player& p = lb[i];
+    if (i) j += ',';
+    j += "{\"n\":\""; j += p.name; j += "\",\"t\":"; j += p.best; j += ",\"r\":"; j += p.runs; j += "}";
+  }
+  j += "],\"next\":\""; j += nextName;
+  j += "\",\"run\":\""; j += runName; j += "\"";
   j += ",\"dur\":";     j += durMs;
   j += ",\"max\":";     j += MAX_SECONDS;
   j += ",\"ev\":";      j += eventId;
@@ -519,6 +607,8 @@ void handleCmd() {
     if (state != ST_RUNNING) setArmed();
   } else if (c == "pause") {
     setIdle();
+  } else if (c == "invalid") {
+    toggleInvalid(server.arg("id").toInt());
   } else if (c == "clear") {
     clearResults();
   } else if (c == "test") {
@@ -577,10 +667,17 @@ void setup() {
   // Many SuperMini boards have a weak antenna design and drop Wi-Fi at full power.
   WiFi.setTxPower(WIFI_POWER_8_5dBm);
 
-  server.on("/", HTTP_GET, [] { server.send_P(200, "text/html", PAGE); });
+  server.on("/", HTTP_GET, [] {   // no-store: after a firmware update the phone must not keep the old page
+    server.sendHeader("Cache-Control", "no-store");
+    server.send_P(200, "text/html", PAGE);
+  });
   server.on("/state", HTTP_GET, [] { sendJson(stateJson()); });
   server.on("/cmd", HTTP_POST, handleCmd);
   server.on("/settings", HTTP_POST, handleSettings);
+  server.on("/name", HTTP_POST, [] {   // next runner; allowed while someone is running
+    cleanName(server.arg("n"), nextName);
+    sendJson(stateJson());
+  });
   server.onNotFound([] {   // any other URL -> back to the main page
     server.sendHeader("Location", "/");
     server.send(302, "text/plain", "");

@@ -62,12 +62,27 @@ button:disabled{opacity:.4}
 .seg{display:flex;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px;margin-bottom:12px}
 .seg button{flex:1;border:0;border-radius:10px;padding:11px 6px;font-size:15px;background:transparent}
 .seg button.on{background:var(--run);color:#fff}
+.runner{display:flex;gap:8px}
+.runner input{flex:1;min-width:0;font:inherit;font-size:18px;padding:12px 14px;border-radius:12px;
+  border:1px solid var(--line);background:var(--bg);color:var(--text)}
+.runner button{padding:0 16px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chips button{padding:7px 12px;border-radius:99px;font-size:14px;font-weight:600}
+.chips button.on{background:var(--run);color:#fff;border-color:var(--run)}
 .results{list-style:none;margin:0;padding:0}
 .results li{display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line);
   font-variant-numeric:tabular-nums}
 .results li:first-child{border-top:0}
 .results li.best{font-weight:800;color:var(--ready)}
 .results .n{color:var(--muted)}
+.results .who{font-weight:600}
+.results .rank{display:inline-block;width:26px;color:var(--muted)}
+.results li.gold{color:var(--ready);font-weight:800}
+.results li{align-items:center}
+.results .right{display:flex;align-items:center;gap:10px}
+.results .act{padding:5px 10px;border-radius:8px;font-size:13px;font-weight:600;min-width:64px}
+.results li.inv .who,.results li.inv .tm{text-decoration:line-through;opacity:.5}
+.results .tag{font-size:12px;color:var(--bad);font-weight:700;margin-left:6px}
 
 .links{display:flex;gap:10px;margin-top:10px}
 .links button{flex:1;padding:12px;font-weight:600;font-size:14px}
@@ -117,11 +132,28 @@ button:disabled{opacity:.4}
     <div class="note" id="lockNote">You can also turn the knob on the box.</div>
   </section>
 
+  <section class="card hidden" id="runnerCard">
+    <h2>Next runner</h2>
+    <div class="runner">
+      <input id="nameIn" type="text" maxlength="16" placeholder="Name" autocomplete="off" enterkeyhint="done">
+      <button id="nameClear" aria-label="No name">✕</button>
+    </div>
+    <div class="chips" id="chips"></div>
+    <div class="note" id="nextNote"></div>
+  </section>
+
+  <section class="card hidden" id="boardCard">
+    <h2>Leaderboard</h2>
+    <ol class="results" id="board"></ol>
+    <div class="note" id="noBoard">Enter a name before a run to get on the leaderboard.</div>
+  </section>
+
   <section class="card hidden" id="resultsCard">
-    <h2>Results</h2>
+    <h2>Last runs</h2>
     <ol class="results" id="results"></ol>
     <div class="note" id="noResults">No times yet. Pass the sensor to start.</div>
-    <div class="links"><button data-cmd="clear" id="clearBtn">Clear results</button></div>
+    <div class="note" id="invNote">Was a run not right? Tap <b>Invalid</b>: it stays in this list but no longer counts for the leaderboard. Tap <b>Undo</b> to count it again.</div>
+    <div class="links"><button data-cmd="clear" id="clearBtn">Clear all results</button></div>
   </section>
 
   <section class="card">
@@ -213,6 +245,8 @@ function apply(s) {
 /* ---------------- drawing ---------------- */
 const gate = () => S && S.mode === 'gate';
 const fmt = ms => (ms / 1000).toFixed(2);
+const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
 function heroInfo() {
   if (!online && !S) return ['wait', 'Connecting…', 'Join the Wi-Fi “FootballTimer”'];
@@ -220,8 +254,16 @@ function heroInfo() {
     case 'idle':    return ['', 'Paused', 'Press the knob on the box to arm'];
     case 'armed':   return S.ready ? ['ready', 'Ready', 'Pass the sensor to start']
                                    : ['wait', 'Waiting', 'Clear the sensor…'];
-    case 'running': return ['run', 'Go!', 'Come back through the gate'];
-    default:        return ['ready', 'Finish!', S.res.length && S.res[0] === S.best && S.res.length > 1 ? 'New best time!' : 'Ready again in a moment…'];
+    case 'running': return ['run', S.run ? 'Go ' + S.run + '!' : 'Go!', 'Come back through the gate'];
+    default: {
+      const last = S.res[0] || { t: 0, n: '' };
+      const p = last.n && S.lb.find(x => same(x.n, last.n));
+      let sub = 'Ready again in a moment…';
+      if (last.x) sub = 'Marked invalid';
+      else if (S.runs > 1 && last.t === S.best) sub = 'New best time of the day!';
+      else if (p && p.r > 1 && p.t === last.t) sub = 'Personal best!';
+      return ['ready', last.n ? last.n + ': finish!' : 'Finish!', sub];
+    }
   }
   switch (S.st) {
     case 'idle':    return ['', 'Paused', 'Press the knob on the box to arm'];
@@ -260,13 +302,29 @@ function renderStatic() {
   $('ticksRow').classList.toggle('hidden', g);
 
   $('resultsCard').classList.toggle('hidden', !g);
+  $('boardCard').classList.toggle('hidden', !g);
+  $('runnerCard').classList.toggle('hidden', !g);
   if (g) {
-    $('results').innerHTML = S.res.map((ms, i) =>
-      '<li class="' + (ms === S.best && S.res.length > 1 ? 'best' : '') + '"><span class="n">' +
-      (i === 0 ? 'Last' : '#' + (S.res.length - i)) + (ms === S.best && S.res.length > 1 ? ' ★ best' : '') +
-      '</span><span>' + fmt(ms) + ' s</span></li>').join('');
+    const valid = S.res.filter(r => !r.x).length;
+    setHtml('results', S.res.map(r => {
+      const best = !r.x && r.t === S.best && valid > 1;
+      return '<li class="' + (r.x ? 'inv' : best ? 'best' : '') + '"><span>' +
+        (r.n ? '<span class="who">' + esc(r.n) + '</span>' : '<span class="n who">No name</span>') +
+        (best ? ' ★' : '') + (r.x ? '<span class="tag">INVALID</span>' : '') +
+        '</span><span class="right"><span class="tm">' + fmt(r.t) + ' s</span>' +
+        '<button class="act" data-inv="' + r.id + '">' + (r.x ? 'Undo' : 'Invalid') + '</button></span></li>';
+    }).join(''));
     $('noResults').classList.toggle('hidden', S.res.length > 0);
+    $('invNote').classList.toggle('hidden', S.res.length === 0);
     $('clearBtn').disabled = S.res.length === 0;
+
+    setHtml('board', S.lb.map((p, i) =>
+      '<li class="' + (i === 0 && S.lb.length > 1 ? 'gold' : '') + '"><span><span class="rank">' + (i + 1) + '.</span>' +
+      esc(p.n) + ' <span class="n">(' + p.r + (p.r === 1 ? ' run' : ' runs') + ')</span></span><span>' +
+      fmt(p.t) + ' s</span></li>').join(''));
+    $('noBoard').classList.toggle('hidden', S.lb.length > 0);
+
+    renderRunner();
   }
 
   $('optTicks').checked = S.set.ticks;
@@ -278,7 +336,7 @@ function renderStatic() {
 
 function frame() {
   if (S && gate()) {
-    let t = S.res.length ? fmt(S.res[0]) : '0.00';
+    let t = S.res.length ? fmt(S.res[0].t) : '0.00';
     if (S.st === 'running') t = ((S.el + performance.now() - remAt) / 1000).toFixed(1);
     else if (S.st === 'armed' && S.ready && !S.res.length) t = '0.00';
     $('big').textContent = t;
@@ -299,6 +357,51 @@ function frame() {
   }
   requestAnimationFrame(frame);
 }
+
+// Only touch the list when it changed, so a tap on a button in it isn't lost to a redraw.
+const shown = {};
+function setHtml(id, html) { if (shown[id] !== html) { shown[id] = html; $(id).innerHTML = html; } }
+
+$('results').addEventListener('click', e => {
+  const b = e.target.closest('[data-inv]');
+  if (b) cmd('invalid&id=' + b.dataset.inv);
+});
+
+/* ---------------- next runner ---------------- */
+let nameTimer = null;
+function sendName(n) {
+  clearTimeout(nameTimer);
+  nameTimer = null;
+  req('/name?n=' + encodeURIComponent(n.trim()), { method: 'POST' }).catch(() => setOnline(false));
+}
+function renderRunner() {
+  const inp = $('nameIn');
+  if (document.activeElement !== inp && !nameTimer) inp.value = S.next;   // don't fight the typing
+  // quick picks: everyone on the leaderboard, then other recent names
+  const names = [];
+  S.lb.forEach(p => names.push(p.n));
+  S.res.forEach(r => { if (r.n && !names.some(n => same(n, r.n))) names.push(r.n); });
+  const html = names.map(n => '<button data-name="' + esc(n) + '" class="' + (same(n, S.next) ? 'on' : '') + '">' + esc(n) + '</button>').join('');
+  setHtml('chips', html);
+  let note = S.next ? 'The next run counts for ' + S.next + '. The name stays for the runs after that.'
+                    : 'No name: the time shows in the list, not on the leaderboard.';
+  if (S.st === 'running' && S.run)
+    note = 'Running now: ' + S.run + '. ' + (same(S.run, S.next)
+      ? 'Type the next name now, or keep it for another run of ' + S.run + '.'
+      : (S.next ? 'Next: ' + S.next + '.' : 'Next run: no name.'));
+  $('nextNote').textContent = note;
+}
+$('nameIn').addEventListener('input', e => {
+  clearTimeout(nameTimer);
+  nameTimer = setTimeout(() => sendName(e.target.value), 500);
+});
+$('nameIn').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
+$('nameIn').addEventListener('change', e => sendName(e.target.value));
+$('nameClear').onclick = () => { $('nameIn').value = ''; sendName(''); };
+$('chips').addEventListener('click', e => {
+  const b = e.target.closest('[data-name]');
+  if (b) { $('nameIn').value = b.dataset.name; sendName(b.dataset.name); }
+});
 
 /* ---------------- buttons ---------------- */
 document.addEventListener('click', e => {
