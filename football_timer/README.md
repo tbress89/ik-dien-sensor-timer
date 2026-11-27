@@ -194,8 +194,12 @@ You can already type the next name while someone is running: the running player 
 own name. Leave it empty (✕) for a run that doesn't count.
 
 The **Leaderboard** shows each player's best time, fastest first, with the number of runs
-(up to 20 players; "tim" and "Tim" are the same player). **Clear all results** empties the
-list and the leaderboard. Everything is lost when the box is turned off.
+(up to 20 players; "tim" and "Tim" are the same player).
+
+**Saved in the box.** Runs, names and the leaderboard are saved in the box's flash memory,
+so they are still there after you turn it off and on again. The box keeps the last 200
+runs; after that the oldest ones drop off. **Clear all results** (it asks first) deletes
+the list and the leaderboard for good. The name of the next runner is not saved.
 
 **Invalid runs.** Did a player skip the cone, or did someone else walk through the gate?
 Tap **Invalid** next to the run under **Last runs**. The run stays in the list, crossed

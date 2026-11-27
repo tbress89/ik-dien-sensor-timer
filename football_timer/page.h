@@ -153,7 +153,7 @@ button:disabled{opacity:.4}
     <ol class="results" id="results"></ol>
     <div class="note" id="noResults">No times yet. Pass the sensor to start.</div>
     <div class="note" id="invNote">Was a run not right? Tap <b>Invalid</b>: it stays in this list but no longer counts for the leaderboard. Tap <b>Undo</b> to count it again.</div>
-    <div class="links"><button data-cmd="clear" id="clearBtn">Clear all results</button></div>
+    <div class="links"><button id="clearBtn">Clear all results</button></div>
   </section>
 
   <section class="card">
@@ -361,6 +361,10 @@ function frame() {
 // Only touch the list when it changed, so a tap on a button in it isn't lost to a redraw.
 const shown = {};
 function setHtml(id, html) { if (shown[id] !== html) { shown[id] = html; $(id).innerHTML = html; } }
+
+$('clearBtn').onclick = () => {
+  if (confirm('Delete all runs and the leaderboard? This can\'t be undone.')) cmd('clear');
+};
 
 $('results').addEventListener('click', e => {
   const b = e.target.closest('[data-inv]');

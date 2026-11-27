@@ -23,6 +23,7 @@
 #include <WiFi.h>
 #include <WebServer.h>
 #include <Preferences.h>
+#include <LittleFS.h>
 #include "page.h"
 
 // ============================ CONFIG ============================
@@ -109,6 +110,7 @@ bool gateLeft = false;       // sensor has been clear since the start (player we
 Run runs[MAX_RUNS];          // oldest first; the leaderboard is worked out from these
 uint16_t nRuns = 0;
 uint32_t nextRunId = 1;
+bool runsDirty = false;      // runs changed and must be written to flash
 char nextName[NAME_LEN + 1] = "";   // set on the phone: who runs next
 char runName[NAME_LEN + 1] = "";    // who is running now (copied from nextName at the start)
 
@@ -299,6 +301,7 @@ void finishGate(uint32_t t) {   // gate mode: player came back through the senso
   run.ms = ms;
   run.invalid = false;
   strcpy(run.name, runName);
+  runsDirty = true;
   Serial.printf("gate time: %lu ms (%s)\n", (unsigned long)ms, runName[0] ? runName : "no name");
   fireEvent("finish");
   playPattern(BEEP_FINISH, 2);
@@ -310,6 +313,7 @@ void toggleInvalid(uint32_t id) {
   for (int i = 0; i < nRuns; i++) {
     if (runs[i].id == id) {
       runs[i].invalid = !runs[i].invalid;
+      runsDirty = true;
       Serial.printf("run %lu %s\n", (unsigned long)id, runs[i].invalid ? "invalid" : "valid again");
       return;
     }
@@ -318,6 +322,7 @@ void toggleInvalid(uint32_t id) {
 
 void clearResults() {
   nRuns = 0;
+  runsDirty = true;
 }
 
 // The knob sets the countdown in shot clock mode and the minimum time in gate mode.
@@ -514,6 +519,52 @@ void saveSettings() {
   prefs.end();
 }
 
+// ============================ RUNS IN FLASH =====================
+// The runs live in a small file, so they survive turning the box off.
+// File: header (magic, version, run size, next id, count) + the runs, oldest first.
+
+const char*    RUNS_FILE  = "/runs.bin";
+const uint32_t RUNS_MAGIC = 0x464E5552;   // "RUNF"
+const uint8_t  RUNS_VER   = 1;
+
+struct RunsHeader { uint32_t magic; uint8_t ver; uint8_t runSize; uint16_t count; uint32_t nextId; };
+
+bool fsOk = false;
+
+void loadRuns() {
+  File f = LittleFS.open(RUNS_FILE, "r");
+  if (!f) return;
+  RunsHeader h;
+  if (f.read((uint8_t*)&h, sizeof h) == sizeof h && h.magic == RUNS_MAGIC && h.ver == RUNS_VER &&
+      h.runSize == sizeof(Run) && h.count <= MAX_RUNS &&
+      f.read((uint8_t*)runs, h.count * sizeof(Run)) == h.count * sizeof(Run)) {
+    nRuns = h.count;
+    nextRunId = h.nextId;
+    for (int i = 0; i < nRuns; i++) runs[i].name[NAME_LEN] = 0;   // never trust a string from flash
+    Serial.printf("Loaded %u runs from flash\n", nRuns);
+  } else {
+    Serial.println("Runs file unreadable, starting empty");
+  }
+  f.close();
+}
+
+// Write to a temp file first and then swap it in, so a power cut mid-write can't
+// destroy the saved runs.
+void saveRuns() {
+  runsDirty = false;
+  if (!fsOk) return;
+  File f = LittleFS.open("/runs.tmp", "w");
+  if (!f) return;
+  RunsHeader h = { RUNS_MAGIC, RUNS_VER, (uint8_t)sizeof(Run), nRuns, nextRunId };
+  bool ok = f.write((uint8_t*)&h, sizeof h) == sizeof h &&
+            f.write((uint8_t*)runs, nRuns * sizeof(Run)) == nRuns * sizeof(Run);
+  f.close();
+  if (ok) {
+    LittleFS.remove(RUNS_FILE);
+    LittleFS.rename("/runs.tmp", RUNS_FILE);
+  }
+}
+
 // ============================ WEB ===============================
 
 void sendJson(const String& body) {
@@ -656,6 +707,13 @@ void setup() {
   buzzerWrite(false);
   digitalWrite(PIN_LED, HIGH);
   loadSettings();
+  fsOk = LittleFS.begin(true);   // the very first start formats the storage (takes a few seconds)
+  if (fsOk) {
+    if (!LittleFS.exists(RUNS_FILE) && LittleFS.exists("/runs.tmp")) LittleFS.rename("/runs.tmp", RUNS_FILE);
+    loadRuns();
+  } else {
+    Serial.println("No flash storage: runs won't survive a restart");
+  }
   displaySelfTest();
 
   encPrev = (digitalRead(PIN_ENC_CLK) << 1) | digitalRead(PIN_ENC_DT);
@@ -691,6 +749,9 @@ void setup() {
 
 void loop() {
   updateLogic();
+  // Save between runs, never while the clock runs: writing flash takes a moment
+  // and would make the finish time late.
+  if (runsDirty && state != ST_RUNNING) saveRuns();
   updateBuzzer();
   updateDisplay();
   server.handleClient();
