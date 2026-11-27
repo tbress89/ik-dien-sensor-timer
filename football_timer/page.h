@@ -8,7 +8,7 @@ const char PAGE[] PROGMEM = R"rawliteral(<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f172a">
-<title>Shot Timer</title>
+<title>Football Timer</title>
 <style>
 :root{
   --bg:#f1f5f9; --card:#ffffff; --text:#0f172a; --muted:#64748b; --line:#e2e8f0;
@@ -37,6 +37,7 @@ h1{font-size:18px;margin:0;white-space:nowrap}
 .sub{font-size:14px;opacity:.9;min-height:20px}
 .big{font-size:min(34vw,170px);font-weight:800;line-height:1;margin:6px 0 10px;
   font-variant-numeric:tabular-nums}
+.big.gate{font-size:min(22vw,120px);margin:16px 0 14px}
 .bar{height:10px;border-radius:99px;background:rgba(255,255,255,.3);overflow:hidden}
 .bar>div{height:100%;background:#fff;width:100%}
 
@@ -58,6 +59,16 @@ button:disabled{opacity:.4}
 .toggle input{width:22px;height:22px;accent-color:var(--run)}
 .note{font-size:13px;color:var(--muted);margin-top:6px}
 
+.seg{display:flex;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px;margin-bottom:12px}
+.seg button{flex:1;border:0;border-radius:10px;padding:11px 6px;font-size:15px;background:transparent}
+.seg button.on{background:var(--run);color:#fff}
+.results{list-style:none;margin:0;padding:0}
+.results li{display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line);
+  font-variant-numeric:tabular-nums}
+.results li:first-child{border-top:0}
+.results li.best{font-weight:800;color:var(--ready)}
+.results .n{color:var(--muted)}
+
 .links{display:flex;gap:10px;margin-top:10px}
 .links button{flex:1;padding:12px;font-weight:600;font-size:14px}
 
@@ -76,23 +87,28 @@ button:disabled{opacity:.4}
 
 <main>
   <header>
-    <h1>⚽ Shot Timer</h1>
+    <h1>⚽ Football Timer</h1>
     <div class="pills">
       <div class="pill"><span class="dot" id="sensorDot"></span><span id="sensorTxt">Sensor</span></div>
       <div class="pill"><span class="dot" id="connDot"></span><span id="connTxt">…</span></div>
     </div>
   </header>
 
+  <div class="seg" id="modeSeg">
+    <button data-mode="shot">Shot clock</button>
+    <button data-mode="gate">Start / finish gate</button>
+  </div>
+
   <section class="hero" id="hero">
     <div class="label" id="label">Connecting…</div>
     <div class="sub" id="sub"></div>
     <div class="big" id="big">–</div>
-    <div class="bar"><div id="barFill"></div></div>
+    <div class="bar" id="bar"><div id="barFill"></div></div>
   </section>
 
 
   <section class="card">
-    <h2>Seconds to score</h2>
+    <h2 id="durTitle">Seconds to score</h2>
     <div class="stepper">
       <button id="minus" aria-label="Less">−</button>
       <div class="val"><span id="durVal">5</span> <small>s</small></div>
@@ -101,9 +117,16 @@ button:disabled{opacity:.4}
     <div class="note" id="lockNote">You can also turn the knob on the box.</div>
   </section>
 
+  <section class="card hidden" id="resultsCard">
+    <h2>Results</h2>
+    <ol class="results" id="results"></ol>
+    <div class="note" id="noResults">No times yet. Pass the sensor to start.</div>
+    <div class="links"><button data-cmd="clear" id="clearBtn">Clear results</button></div>
+  </section>
+
   <section class="card">
     <h2>Options</h2>
-    <label class="toggle">Beep on the last 3 seconds <input type="checkbox" id="optTicks"></label>
+    <label class="toggle" id="ticksRow">Beep on the last 3 seconds <input type="checkbox" id="optTicks"></label>
     <label class="toggle">Buzzer on the box <input type="checkbox" id="optBuzz"></label>
     <label class="toggle">Sound on this phone <input type="checkbox" id="optPhone"></label>
     <div class="links">
@@ -145,6 +168,7 @@ const SOUND = {
   start:   () => tone(880, 0.15, 'square', 0.3),
   tick:    () => tone(660, 0.08, 'square', 0.3),
   timeout: () => { tone(233, 1.1, 'sawtooth', 0.35); tone(311, 1.1, 'sawtooth', 0.35); buzz([400, 100, 400]); },
+  finish:  () => { tone(880, 0.1, 'square', 0.3); tone(1320, 0.35, 'square', 0.3, 0.15); buzz([100, 80, 300]); },
 };
 function buzz(p) { if (phoneSound && navigator.vibrate) navigator.vibrate(p); }
 
@@ -187,8 +211,18 @@ function apply(s) {
 }
 
 /* ---------------- drawing ---------------- */
+const gate = () => S && S.mode === 'gate';
+const fmt = ms => (ms / 1000).toFixed(2);
+
 function heroInfo() {
   if (!online && !S) return ['wait', 'Connecting…', 'Join the Wi-Fi “FootballTimer”'];
+  if (gate()) switch (S.st) {
+    case 'idle':    return ['', 'Paused', 'Press the knob on the box to arm'];
+    case 'armed':   return S.ready ? ['ready', 'Ready', 'Pass the sensor to start']
+                                   : ['wait', 'Waiting', 'Clear the sensor…'];
+    case 'running': return ['run', 'Go!', 'Come back through the gate'];
+    default:        return ['ready', 'Finish!', S.res.length && S.res[0] === S.best && S.res.length > 1 ? 'New best time!' : 'Ready again in a moment…'];
+  }
   switch (S.st) {
     case 'idle':    return ['', 'Paused', 'Press the knob on the box to arm'];
     case 'armed':   return S.ready ? ['ready', 'Ready', 'Dribble past the sensor']
@@ -206,12 +240,34 @@ function renderStatic() {
   $('sub').textContent = sub;
 
   const running = S.st === 'running';
+  const g = gate();
   $('startBtn').disabled = running;
+  document.querySelectorAll('#modeSeg button').forEach(b => {
+    b.classList.toggle('on', b.dataset.mode === S.mode);
+    b.disabled = running;
+  });
 
-  $('durVal').textContent = S.set.dur;
-  $('minus').disabled = running || S.set.dur <= 1;
-  $('plus').disabled = running || S.set.dur >= S.max;
-  $('lockNote').textContent = running ? 'Locked while the clock runs.' : 'You can also turn the knob on the box (1–' + S.max + ' s).';
+  const v = g ? S.set.gmin : S.set.dur;
+  $('durTitle').textContent = g ? 'Minimum time before finish' : 'Seconds to score';
+  $('durVal').textContent = v;
+  $('minus').disabled = running || v <= 1;
+  $('plus').disabled = running || v >= S.max;
+  $('lockNote').textContent = running ? 'Locked while the clock runs.'
+    : g ? 'The gate ignores the sensor this long after the start, so the player can pass through. Also on the knob (1–' + S.max + ' s).'
+        : 'You can also turn the knob on the box (1–' + S.max + ' s).';
+  $('bar').classList.toggle('hidden', g);
+  $('big').classList.toggle('gate', g);
+  $('ticksRow').classList.toggle('hidden', g);
+
+  $('resultsCard').classList.toggle('hidden', !g);
+  if (g) {
+    $('results').innerHTML = S.res.map((ms, i) =>
+      '<li class="' + (ms === S.best && S.res.length > 1 ? 'best' : '') + '"><span class="n">' +
+      (i === 0 ? 'Last' : '#' + (S.res.length - i)) + (ms === S.best && S.res.length > 1 ? ' ★ best' : '') +
+      '</span><span>' + fmt(ms) + ' s</span></li>').join('');
+    $('noResults').classList.toggle('hidden', S.res.length > 0);
+    $('clearBtn').disabled = S.res.length === 0;
+  }
 
   $('optTicks').checked = S.set.ticks;
   $('optBuzz').checked = S.set.buzz;
@@ -221,7 +277,12 @@ function renderStatic() {
 }
 
 function frame() {
-  if (S) {
+  if (S && gate()) {
+    let t = S.res.length ? fmt(S.res[0]) : '0.00';
+    if (S.st === 'running') t = ((S.el + performance.now() - remAt) / 1000).toFixed(1);
+    else if (S.st === 'armed' && S.ready && !S.res.length) t = '0.00';
+    $('big').textContent = t;
+  } else if (S) {
     let rem = S.dur;
     if (S.st === 'running') {
       rem = Math.max(0, S.rem - (performance.now() - remAt));
@@ -244,8 +305,11 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-cmd]');
   if (b && !b.disabled) { audio(); cmd(b.dataset.cmd); }
 });
-$('minus').onclick = () => S && setting('dur', S.set.dur - 1);
-$('plus').onclick  = () => S && setting('dur', S.set.dur + 1);
+$('minus').onclick = () => S && (gate() ? setting('gmin', S.set.gmin - 1) : setting('dur', S.set.dur - 1));
+$('plus').onclick  = () => S && (gate() ? setting('gmin', S.set.gmin + 1) : setting('dur', S.set.dur + 1));
+document.querySelectorAll('#modeSeg button').forEach(b => {
+  b.onclick = () => { if (!b.disabled) setting('mode', b.dataset.mode); };
+});
 $('optTicks').onchange = e => setting('ticks', e.target.checked ? 1 : 0);
 $('optBuzz').onchange  = e => setting('buzz',  e.target.checked ? 1 : 0);
 $('optPhone').onchange = e => {

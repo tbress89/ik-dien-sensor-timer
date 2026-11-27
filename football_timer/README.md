@@ -1,6 +1,11 @@
-# Football Shot Timer
+# Football Timer
 
-A player dribbles past the sensor → a countdown starts → score before it hits zero.
+Two modes, picked on the phone page:
+
+- **Shot clock:** a player dribbles past the sensor → a countdown starts → score before it hits zero.
+- **Start / finish gate:** the sensor is both the start and the finish line. The first pass
+  starts the clock, the next pass stops it. For a run around a cone and back, a dribble
+  course, a sprint there and back.
 
 - **On the box:** a 1-digit display shows the seconds, a knob sets them (1–9 s), a buzzer beeps.
 - **On the phone (optional):** live countdown, settings and a loud horn.
@@ -131,7 +136,12 @@ No extra libraries are needed.
 
 ## Using it
 
-### The box
+### Choosing the mode
+
+Open the phone page and tap **Shot clock** or **Start / finish gate** at the top.
+The box remembers the mode, also after you turn it off.
+
+### The box — shot clock
 
 | Display | Meaning |
 |---|---|
@@ -152,13 +162,39 @@ After time runs out, the box is ready again by itself after 2.5 seconds, as soon
 
 **Beeps:** short beep = start, ticks on the last 3 seconds, long beep = time up. A tiny beep means the box is ready.
 
+### The box — start / finish gate
+
+| Display | Meaning |
+|---|---|
+| `0` (steady) | **Ready.** Pass the sensor to start. |
+| `-` | Waiting: something is in front of the sensor. Clear it for 1 second. |
+| `1, 2, 3 …` | Running: the seconds count up (after 9 it goes on with 0, 1, 2 …). |
+| `1`, `2`, pause … | Finished: the time in whole seconds, one digit after the other (here 12 s). The exact time is on the phone. |
+| `P` | Paused. |
+
+| Knob | Does |
+|---|---|
+| Turn | Set the **minimum time** (1–9 s, default 3). For that long after the start, the sensor is ignored, so the player passing through doesn't stop the clock right away. Set it shorter than the fastest possible run. |
+| Press | Pause ↔ arm |
+| Hold 1 s | Start the clock by hand |
+
+The clock stops when the player breaks the beam again after the minimum time. It also only
+stops once the sensor has been clear in between, so a player standing in the beam
+doesn't count. After the finish the box shows the time for 4.5 s and is then ready again
+by itself. Nobody back after 10 minutes? The run is cancelled.
+
+**Beeps:** short beep = start, double beep = finish.
+
+The phone shows the time to 0.01 s, the last 10 times and your best time. **Clear results**
+starts a new list. The list is lost when the box is turned off.
+
 ### The phone
 
 1. Connect to the Wi-Fi **FootballTimer** (password `goal12345`).
    Your phone may warn "no internet". Choose to **stay connected**.
 2. Open **http://192.168.4.1** in the browser.
 3. Tap **Start** (this turns on the phone sound; on iPhone the ringer switch must be on).
-4. Change the seconds or options, or tap **Start by hand** to test.
+4. Pick the mode, change the seconds or options, or tap **Start by hand** to test.
 
 Several phones can be connected at the same time.
 

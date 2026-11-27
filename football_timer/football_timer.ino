@@ -1,16 +1,20 @@
 /*
-  Football Shot Timer — ESP32-C3 SuperMini
-  -----------------------------------------
-  A player dribbles past the E18-D80NK sensor -> a countdown starts.
-  Score before it hits zero.
+  Football Timer — ESP32-C3 SuperMini
+  -----------------------------------
+  Two modes (pick one on the phone page):
+    Shot clock  A player dribbles past the E18-D80NK sensor -> a countdown starts.
+                Score before it hits zero.
+    Gate        The sensor is the start AND the finish line. First pass starts the
+                clock, the next pass stops it. Good for a run around a cone and back.
 
   On the box:
-    - 1-digit 7-segment display shows the seconds / countdown
-    - Rotary encoder: turn = set seconds (1-9), press = pause / arm,
-      hold 1 s = start the timer by hand (for testing)
+    - 1-digit 7-segment display: countdown (shot clock) / seconds counting up and
+      the final time digit by digit (gate)
+    - Rotary encoder: turn = shot clock seconds (1-9) or gate minimum time (1-9),
+      press = pause / arm, hold 1 s = start by hand (for testing)
   On the phone (optional):
     - Connect to Wi-Fi "FootballTimer", open http://192.168.4.1
-    - Live countdown, settings, horn sound
+    - Mode, live clock, settings, results, sound
 
   Board:  "ESP32C3 Dev Module" (esp32 by Espressif), USB CDC On Boot: Enabled
   No extra libraries needed.
@@ -55,12 +59,19 @@ const uint32_t REARM_DELAY_MS    = 2500; // after time up, wait this long, then 
 const uint32_t LONG_PRESS_MS     = 1000; // hold the knob this long = manual start
 const uint32_t ADJUST_SHOW_MS    = 2000; // after turning the knob: blink, then save
 
+// ---- gate mode ----
+const uint32_t GATE_CLEAR_MS     = 300;  // after the start, the sensor must be clear this long before it can finish
+const uint32_t GATE_MAX_MS       = 600000; // nobody came back after 10 min -> cancel
+const uint32_t GATE_SHOW_MS      = 4500; // show the final time on the display this long, then get ready again
+const uint8_t  MAX_RESULTS       = 10;   // the phone shows this many recent times
+
 // ================================================================
 
 WebServer server(80);
 Preferences prefs;
 
 enum State : uint8_t { ST_IDLE, ST_ARMED, ST_RUNNING, ST_DONE };
+enum Mode : uint8_t { MODE_SHOT, MODE_GATE };
 struct Beep { uint16_t on, off; };   // declared up here for Arduino's auto-prototypes
 
 const char* stateName(State s) {
@@ -77,6 +88,8 @@ struct Settings {
   uint8_t durationS = 5;
   bool ticks = true;     // beep on the last 3 seconds
   bool buzzer = true;    // buzzer on the device
+  uint8_t mode = MODE_SHOT;
+  uint8_t gateMinS = 3;  // gate: ignore the sensor this long after the start
 } cfg;
 
 // ---- state ----
@@ -85,6 +98,12 @@ bool ready = false;          // armed AND sensor has been clear long enough
 uint32_t runStart = 0;
 uint32_t doneAt = 0;
 uint32_t lastTickSec = 99;
+
+// gate mode
+bool gateLeft = false;       // sensor has been clear since the start (player went through)
+uint32_t results[MAX_RESULTS];   // newest first, in ms
+uint8_t nResults = 0;
+uint32_t bestMs = 0;
 
 bool sensorRaw = false;      // true = sensor sees something
 uint32_t detectStart = 0;
@@ -141,6 +160,7 @@ const Beep BEEP_TIMEOUT[] = {{1000, 0}};
 const Beep BEEP_TEST[]    = {{80, 60}, {80, 60}, {300, 0}};
 const Beep BEEP_ARMED[]   = {{40, 0}};
 const Beep BEEP_CLICK[]   = {{8, 0}};
+const Beep BEEP_FINISH[]  = {{100, 80}, {400, 0}};
 
 // ============================ DISPLAY ===========================
 // Bits: 0=a 1=b 2=c 3=d 4=e 5=f 6=g
@@ -226,16 +246,41 @@ void setIdle() {
   ready = false;
 }
 
-void startAttempt() {
+// t = the moment the player broke the beam (or now, when started by hand)
+void startAttempt(uint32_t t) {
   state = ST_RUNNING;
-  runStart = millis();
+  runStart = t;
   lastTickSec = 99;
+  gateLeft = false;
   adjustAt = 0;
   fireEvent("start");
   playPattern(BEEP_START, 1);
 }
 
-void finishAttempt() {   // time is up
+void finishGate(uint32_t t) {   // gate mode: player came back through the sensor
+  uint32_t ms = t - runStart;
+  state = ST_DONE;
+  doneAt = millis();
+  if (nResults < MAX_RESULTS) nResults++;
+  for (int i = nResults - 1; i > 0; i--) results[i] = results[i - 1];
+  results[0] = ms;
+  if (bestMs == 0 || ms < bestMs) bestMs = ms;
+  Serial.printf("gate time: %lu ms\n", (unsigned long)ms);
+  fireEvent("finish");
+  playPattern(BEEP_FINISH, 2);
+}
+
+void clearResults() {
+  nResults = 0;
+  bestMs = 0;
+}
+
+// The knob sets the countdown in shot clock mode and the minimum time in gate mode.
+uint8_t& knobSetting() {
+  return cfg.mode == MODE_GATE ? cfg.gateMinS : cfg.durationS;
+}
+
+void finishAttempt() {   // shot clock: time is up
   state = ST_DONE;
   doneAt = millis();
   fireEvent("timeout");
@@ -258,9 +303,10 @@ void handleInputs(uint32_t now) {
   if (ENCODER_REVERSE) steps = -steps;
 
   if (steps != 0 && state != ST_RUNNING) {
-    int v = constrain((int)cfg.durationS + steps, 1, (int)MAX_SECONDS);
-    if (v != cfg.durationS) {
-      cfg.durationS = v;
+    uint8_t& setting = knobSetting();
+    int v = constrain((int)setting + steps, 1, (int)MAX_SECONDS);
+    if (v != setting) {
+      setting = v;
       adjustPending = true;
       playPattern(BEEP_CLICK, 1);
     }
@@ -286,7 +332,7 @@ void handleInputs(uint32_t now) {
   }
   if (btnDown && !btnLongFired && now - btnDownAt >= LONG_PRESS_MS) {
     btnLongFired = true;
-    if (state != ST_RUNNING) startAttempt();
+    if (state != ST_RUNNING) startAttempt(now);
   }
 }
 
@@ -307,10 +353,21 @@ void updateLogic() {
         ready = true;
         playPattern(BEEP_ARMED, 1);
       }
-      if (ready && detected) startAttempt();
+      if (ready && detected) startAttempt(detectStart);
       break;
 
     case ST_RUNNING: {
+      if (cfg.mode == MODE_GATE) {
+        uint32_t el = now - runStart;
+        if (!sensorRaw && clearFor >= GATE_CLEAR_MS) gateLeft = true;
+        if (gateLeft && detected && detectStart - runStart >= (uint32_t)cfg.gateMinS * 1000) {
+          finishGate(detectStart);
+        } else if (el >= GATE_MAX_MS) {
+          fireEvent("cancel");
+          setArmed();
+        }
+        break;
+      }
       uint32_t durMs = (uint32_t)cfg.durationS * 1000;
       uint32_t elapsed = now - runStart;
       if (elapsed >= durMs) {
@@ -327,7 +384,7 @@ void updateLogic() {
     }
 
     case ST_DONE:
-      if (now - doneAt >= REARM_DELAY_MS) setArmed();
+      if (now - doneAt >= (cfg.mode == MODE_GATE ? GATE_SHOW_MS : REARM_DELAY_MS)) setArmed();
       break;
   }
 }
@@ -339,7 +396,27 @@ void updateDisplay() {
   uint8_t segs;
 
   if (state != ST_RUNNING && adjustAt && now - adjustAt < ADJUST_SHOW_MS) {
-    segs = blinkFast ? DIGITS[cfg.durationS] : SEG_BLANK;      // setting seconds
+    segs = blinkFast ? DIGITS[knobSetting()] : SEG_BLANK;      // setting seconds
+  } else if (cfg.mode == MODE_GATE) {
+    switch (state) {
+      case ST_IDLE:
+        segs = SEG_P;
+        break;
+      case ST_ARMED:
+        segs = ready ? DIGITS[0] : SEG_DASH;                    // "0" = ready to start
+        break;
+      case ST_RUNNING:
+        segs = DIGITS[((now - runStart) / 1000) % 10];          // seconds counting up
+        break;
+      default: {  // ST_DONE: spell the whole seconds, e.g. 12.4 s -> "1", "2", pause
+        char buf[8];
+        int len = snprintf(buf, sizeof buf, "%lu", (unsigned long)(results[0] / 1000));
+        uint32_t p = (now - doneAt) % ((len + 1) * 650UL);
+        int i = p / 650;
+        segs = (i < len && p % 650 < 500) ? DIGITS[buf[i] - '0'] : SEG_BLANK;
+        break;
+      }
+    }
   } else {
     switch (state) {
       case ST_IDLE:
@@ -374,8 +451,12 @@ void loadSettings() {
   cfg.durationS = prefs.getUChar("dur", 5);
   cfg.ticks     = prefs.getBool("ticks", true);
   cfg.buzzer    = prefs.getBool("buzz", true);
+  cfg.mode      = prefs.getUChar("mode", MODE_SHOT);
+  cfg.gateMinS  = prefs.getUChar("gmin", 3);
   prefs.end();
   if (cfg.durationS < 1 || cfg.durationS > MAX_SECONDS) cfg.durationS = 5;
+  if (cfg.mode > MODE_GATE) cfg.mode = MODE_SHOT;
+  if (cfg.gateMinS < 1 || cfg.gateMinS > MAX_SECONDS) cfg.gateMinS = 3;
 }
 
 void saveSettings() {
@@ -383,6 +464,8 @@ void saveSettings() {
   prefs.putUChar("dur", cfg.durationS);
   prefs.putBool("ticks", cfg.ticks);
   prefs.putBool("buzz", cfg.buzzer);
+  prefs.putUChar("mode", cfg.mode);
+  prefs.putUChar("gmin", cfg.gateMinS);
   prefs.end();
 }
 
@@ -402,12 +485,20 @@ String stateJson() {
     rem = el >= durMs ? 0 : durMs - el;
   }
 
+  uint32_t el = state == ST_RUNNING ? now - runStart : 0;
+
   String j;
-  j.reserve(300);
-  j += "{\"st\":\"";  j += stateName(state);
+  j.reserve(420);
+  j += "{\"mode\":\""; j += cfg.mode == MODE_GATE ? "gate" : "shot";
+  j += "\",\"st\":\""; j += stateName(state);
   j += "\",\"ready\":"; j += ready ? "true" : "false";
   j += ",\"sensor\":";  j += sensorRaw ? "true" : "false";
   j += ",\"rem\":";     j += rem;
+  j += ",\"el\":";      j += el;
+  j += ",\"best\":";    j += bestMs;
+  j += ",\"res\":[";
+  for (int i = 0; i < nResults; i++) { if (i) j += ','; j += results[i]; }
+  j += "]";
   j += ",\"dur\":";     j += durMs;
   j += ",\"max\":";     j += MAX_SECONDS;
   j += ",\"ev\":";      j += eventId;
@@ -415,6 +506,7 @@ String stateJson() {
   j += "\",\"set\":{\"dur\":"; j += cfg.durationS;
   j += ",\"ticks\":";   j += cfg.ticks ? "true" : "false";
   j += ",\"buzz\":";    j += cfg.buzzer ? "true" : "false";
+  j += ",\"gmin\":";    j += cfg.gateMinS;
   j += "}}";
   return j;
 }
@@ -422,11 +514,13 @@ String stateJson() {
 void handleCmd() {
   String c = server.arg("c");
   if (c == "start") {
-    if (state != ST_RUNNING) startAttempt();
+    if (state != ST_RUNNING) startAttempt(millis());
   } else if (c == "arm") {
     if (state != ST_RUNNING) setArmed();
   } else if (c == "pause") {
     setIdle();
+  } else if (c == "clear") {
+    clearResults();
   } else if (c == "test") {
     playPattern(BEEP_TEST, 3);
   } else {
@@ -444,6 +538,14 @@ void handleSettings() {
   if (server.hasArg("dur"))   cfg.durationS = constrain(server.arg("dur").toInt(), 1, (long)MAX_SECONDS);
   if (server.hasArg("ticks")) cfg.ticks     = server.arg("ticks") == "1";
   if (server.hasArg("buzz"))  cfg.buzzer    = server.arg("buzz") == "1";
+  if (server.hasArg("gmin"))  cfg.gateMinS  = constrain(server.arg("gmin").toInt(), 1, (long)MAX_SECONDS);
+  if (server.hasArg("mode")) {
+    uint8_t m = server.arg("mode") == "gate" ? MODE_GATE : MODE_SHOT;
+    if (m != cfg.mode) {
+      cfg.mode = m;
+      if (state != ST_IDLE) setArmed();   // start fresh in the new mode
+    }
+  }
   saveSettings();
   sendJson(stateJson());
 }
