@@ -13,23 +13,30 @@ A 3D-printable case for the shot timer. It's parametric: change a few numbers in
 |---|---|---|
 | [`stl/box.stl`](stl/box.stl) | Bottom shell: sensor hole, clip pockets, tripod nut pocket, switch placeholder, drain holes | as exported (opening up) |
 | [`stl/lid.stl`](stl/lid.stl) | Lid with 2 snap clips: display window (knock-out), knob hole, buzzer holes, "- SEC +" label | as exported (**top face down**, clips pointing up) |
-| [`stl/hood.stl`](stl/hood.stl) | Sun shield for the sensor | as exported (standing up) |
+| [`stl/roof.stl`](stl/roof.stl) | Sun roof above the sensor, slides onto the rail on the front wall | as exported (**roof face down**) |
 
 **No supports needed** for any part.
 
-Outside size: **150 × 78 × 74 mm**.
-That fits a 180 × 180 mm print bed.
+Outside size: **202 × 77 × 81 mm**.
+That needs a print bed of at least 210 mm (most printers have 220 mm or more).
 
-## Before you print: measure your power bank
+## Before you print: measure your parts
 
-The box is sized around the power bank. The default is **100 × 65 × 23 mm**. Measure
-yours, put the numbers in the first lines of `case.scad`, and export again:
+The box is sized around what goes inside. The defaults are measured from the prototype:
 
 ```
-powerbank = [100, 65, 23];   // length, width, height
+powerbank   = [100, 64, 15];   // length, width, height
+breadboard  = [80, 50, 40];    // length, width, height incl. the tallest thing on it
+cable_zone  = 50;              // USB plug + cable bend behind the power bank
 ```
 
-The box grows or shrinks with it.
+Different parts? Put your numbers in the first lines of `case.scad` and export again.
+The box grows or shrinks with them.
+
+The power bank's USB port faces the **back** of the box (away from the sensor). The cable
+comes out there, bends up and goes into the ESP32. Two short posts keep the power bank in
+place and leave the middle free for the plug. With a 180° U-shaped USB-C adapter instead
+of a cable bend, you can set `cable_zone` to about 20 and the box gets 3 cm shorter.
 
 ## Print settings
 
@@ -47,8 +54,11 @@ The box grows or shrinks with it.
 ## Putting it together
 
 1. **Sensor:** screw one nut onto the sensor, push it through the front hole from the
-   inside, slide the **hood** over it (flange against the wall), and tighten the second
-   nut inside the hood. The sensor's LED and sensitivity screw stay inside the box.
+   inside, and tighten the second nut on the outside. The sensor's LED and sensitivity
+   screw stay inside the box.
+   **Sun roof:** slide it down onto the dovetail rail above the sensor until it stops.
+   It sits flush with the lid and sticks out 5 cm over the sensor, with a side cheek on
+   each side. Pull it up to take it off for transport.
 2. **Tripod nut:** drop the 1/4" nut into the hexagon pocket in the middle of the floor.
 3. **Power bank** on the two rails and the nut block, behind the ridge, with velcro. It
    covers the nut so the nut can't fall out. The ridge keeps it out of the sensor's space.
@@ -132,7 +142,7 @@ assembled case with grey dummy parts. To export:
 ```bash
 openscad -D 'part="box"'  -o stl/box.stl  case.scad
 openscad -D 'part="lid"'  -o stl/lid.stl  case.scad
-openscad -D 'part="hood"' -o stl/hood.stl case.scad
+openscad -D 'part="roof"' -o stl/roof.stl case.scad
 ```
 
 ### Checking that everything fits

@@ -3,12 +3,12 @@
 // Three parts:
 //   box   the bottom shell: sensor hole, clip pockets, tripod nut pocket
 //   lid   display window (knock-out), knob hole, buzzer holes, snap clips (no screws)
-//   hood  sun shield that slides over the sensor (IR sensors hate sunlight)
+//   roof  sun roof above the sensor, slides onto a rail on the front wall (IR sensors hate sunlight)
 //
 // Export one part at a time (or use the Makefile-style commands in README):
 //   openscad -D 'part="box"'  -o stl/box.stl  case.scad
 //   openscad -D 'part="lid"'  -o stl/lid.stl  case.scad
-//   openscad -D 'part="hood"' -o stl/hood.stl case.scad
+//   openscad -D 'part="roof"' -o stl/roof.stl case.scad
 // part = "assembly" shows everything in place with grey dummy parts.
 //
 // Change the numbers in the first block to match YOUR parts, then re-export.
@@ -17,9 +17,11 @@
 part = "assembly";
 
 /* ================= what goes inside — MEASURE YOURS ================= */
-powerbank   = [100, 65, 23];   // length, width, height
+powerbank   = [100, 64, 15];   // length, width, height
+breadboard  = [80, 50, 40];    // length, width, height incl. the tallest thing on it (ESP32, wires)
 sensor_zone = 40;              // free space behind the front wall (sensor back end + cable)
-inner_h     = 68;              // inside height of the box
+cable_zone  = 50;              // free space behind the power bank: USB plug + cable bend
+inner_h     = 75;              // inside height of the box
 
 /* ================= sensor (E18-D80NK, M18 thread) =================== */
 sensor_hole = 18.6;
@@ -77,16 +79,22 @@ switch_z     = 45;             // centre above the ground
 switch_panel = 2;              // wall thickness around the switch (its clips need a thin panel)
 switch_skin  = 0.6;            // what's left of the wall in the knock-out groove
 
-/* ================= sun hood ========================================= */
-hood_id  = 33;                 // clears the outer M18 nut
-hood_len = 32;
+/* ================= sun roof ========================================= */
+// A roof with two side cheeks, high on the front wall. It slides down onto a dovetail
+// rail above the sensor, so it comes off for transport.
+roof_len   = 50;               // how far the roof sticks out in front of the box
+roof_t     = 2.5;              // roof and cheek thickness
+roof_cheek = 30;               // side cheeks reach this far below the roof, at the wall
+rail       = [8, 12, 4];       // dovetail rail: narrow width, wide width, depth
+rail_z     = 64;               // rail bottom (above the sensor's outer nut)
+rail_clear = 0.3;              // play in the slot
 
 /* ==================================================================== */
 
 $fn = 64;
 
 rib   = 2;                                         // stop that keeps the power bank out of the sensor zone
-inner = [sensor_zone + rib + powerbank.x + 2, powerbank.y + 7];  // +2: 1 mm gap at each end of the power bank
+inner = [sensor_zone + rib + powerbank.x + 2 + rib + cable_zone, powerbank.y + 7];  // +2: 1 mm gap at each end of the power bank
 outer = [inner.x + 2 * wall, inner.y + 2 * wall];
 box_h = floor_t + inner_h;
 pb_lift = tripod_mount ? tripod_block : 0;          // power bank sits this much above the floor
@@ -136,9 +144,19 @@ module box_body() {
     for (side = [0, 1]) clip_side(side)
       translate([-(clip_w + 1) / 2, -1, box_h - clip_catch - 3.5]) cube([clip_w + 1, 1 + clip_hook + 0.4, 3.7]);
   }
-  // power bank stop
+  // power bank stops: a rib at the front, two short posts at the back (the USB plug goes between them)
   translate([wall + sensor_zone, wall + 8, floor_t]) cube([rib, inner.y - 16, 6 + pb_lift]);
+  for (y = [wall, outer.y - wall - 8])
+    translate([pb_x0 + powerbank.x + 1, y, floor_t]) cube([rib, 8, 6 + pb_lift]);
   if (tripod_mount) tripod_block();
+  // dovetail rail for the sun roof, on the front face above the sensor
+  translate([0, outer.y / 2, rail_z]) linear_extrude(box_h - rail_z) dovetail(0);
+}
+
+// Dovetail profile in the x-y plane: narrow side at x = 0 (the wall), wide side at x = -depth.
+module dovetail(c) {
+  polygon([[0.01, -rail.x / 2 - c], [0.01, rail.x / 2 + c],
+           [-rail.z - c, rail.y / 2 + c], [-rail.z - c, -rail.y / 2 - c]]);
 }
 
 module tripod_block() {   // nut block + two rails the power bank rests on (holes are cut in box())
@@ -214,17 +232,27 @@ module lid() {
   }
 }
 
-/* ------------------------------ hood ------------------------------ */
-// Printed standing up. Goes over the sensor between the wall and the outer nut.
+/* ------------------------------ roof ------------------------------ */
+// Modelled in place (x = 0 is the front face of the box). Printed roof-down.
 
-module hood() {
+roof_top  = box_h + lid_t;                // flush with the top of the lid
+plate_t   = rail.z + 2.5;                 // back plate, holds the dovetail slot
+plate_z0  = rail_z - 1;
+
+module roof() {
+  w = outer.y;
   difference() {
     union() {
-      cylinder(d = hood_id + 7, h = 2.5);               // flange against the wall
-      cylinder(d = hood_id + 4, h = hood_len);
+      // back plate against the wall
+      translate([-plate_t, 0, plate_z0]) cube([plate_t, w, roof_top - plate_z0]);
+      // roof
+      translate([-roof_len, 0, roof_top - roof_t]) cube([roof_len, w, roof_t]);
+      // side cheeks: triangles from the roof tip down to the wall
+      for (y = [0, w - roof_t]) translate([0, y + roof_t, 0]) rotate([90, 0, 0])
+        linear_extrude(roof_t) polygon([[0, roof_top], [-roof_len, roof_top], [0, roof_top - roof_cheek]]);
     }
-    translate([0, 0, -1]) cylinder(d = sensor_hole, h = 5);
-    translate([0, 0, 2.5]) cylinder(d = hood_id, h = hood_len);
+    // dovetail slot: open at the bottom, closed at the top (rests on the rail's top end)
+    translate([0, w / 2, plate_z0 - 1]) linear_extrude(box_h - plate_z0 + 1) dovetail(rail_clear);
   }
 }
 
@@ -240,11 +268,15 @@ module d_nut() {   // 1/4"-20 nut + the tripod screw (6 mm long) coming up throu
   }
 }
 module d_breadboard() {   // breadboard + ESP32 + wires, on top of the power bank
-  translate([wall + sensor_zone + rib + 1 + (powerbank.x - 84) / 2, wall + (inner.y - 55) / 2, floor_t + pb_lift + powerbank.z])
-    cube([84, 55, 9 + 13]);
+  translate([pb_x0 + (powerbank.x - breadboard.x) / 2, wall + (inner.y - breadboard.y) / 2, floor_t + pb_lift + powerbank.z])
+    cube(breadboard);
+}
+module d_cable() {   // USB plug + cable bend behind the power bank
+  translate([pb_x0 + powerbank.x, outer.y / 2 - 10, floor_t + pb_lift])
+    cube([cable_zone + 1, 20, powerbank.z + breadboard.z]);
 }
 module d_sensor() {
-  translate([-wall - 2.5 - hood_len + 4, outer.y / 2, sensor_z]) rotate([0, 90, 0]) cylinder(d = 18, h = 66);
+  translate([-33.5, outer.y / 2, sensor_z]) rotate([0, 90, 0]) cylinder(d = 18, h = 66);
   translate([wall + 0.01, outer.y / 2, sensor_z]) rotate([0, 90, 0]) cylinder(d = 31, h = 5, $fn = 6);  // inner nut
 }
 module d_display() { translate([display_x, outer.y / 2, box_h - 8 + lid_t - 0.8]) linear_extrude(8) square(display_body, center = true); }
@@ -258,26 +290,26 @@ module d_switch() {   // KCD11 body + soldered terminals behind the panel (only 
 }
 
 module dummies() {
-  d_powerbank(); d_breadboard(); d_sensor(); d_display(); d_encoder(); d_buzzer(); d_nut(); d_switch();
+  d_powerbank(); d_breadboard(); d_cable(); d_sensor(); d_display(); d_encoder(); d_buzzer(); d_nut(); d_switch();
 }
 module lid_in_place() { translate([0, 0, box_h]) lid(); }
-module hood_in_place() { translate([0, outer.y / 2, sensor_z]) rotate([0, -90, 0]) hood(); }
+module roof_in_place() { roof(); }
 
 /* ------------------------------ output ---------------------------- */
 
 if (part == "box") box();
 else if (part == "lid") translate([0, outer.y, lid_t]) rotate([180, 0, 0]) lid();   // print top-down
-else if (part == "hood") hood();
+else if (part == "roof") translate([0, 0, roof_top]) rotate([180, 0, 0]) roof();   // print roof-down
 else if (part == "assembly") {
   color("#2f7de1") box();
   color("#f2f2f2", 0.55) lid_in_place();
-  color("#2f7de1") hood_in_place();
+  color("#2f7de1") roof_in_place();
   color("#888888") dummies();
 }
 else if (part == "open") {   // lid lifted off, to see inside
   color("#2f7de1") box();
   color("#f2f2f2") translate([0, 0, 45]) lid_in_place();
-  color("#2f7de1") hood_in_place();
+  color("#2f7de1") roof_in_place();
   color("#888888") dummies();
 }
 // collision checks: each of these must render EMPTY
@@ -285,6 +317,6 @@ else if (part == "open") {   // lid lifted off, to see inside
 else if (part == "check_box")    intersection() { box(); union() {
                                    translate([0, 0, 0.01]) dummies();
                                    translate([0, 0, 0.01]) lid_in_place();
-                                   translate([-0.01, 0, 0]) hood_in_place(); } }
-else if (part == "check_lid")    intersection() { lid_in_place(); union() { d_powerbank(); d_breadboard(); d_sensor(); } }
-else if (part == "check_inside") intersection() { union() { d_display(); d_encoder(); d_buzzer(); d_switch(); } union() { d_powerbank(); d_breadboard(); d_sensor(); } }
+                                   translate([-0.01, 0, 0.01]) roof_in_place(); } }
+else if (part == "check_lid")    intersection() { lid_in_place(); union() { d_powerbank(); d_breadboard(); d_sensor(); d_cable(); } }
+else if (part == "check_inside") intersection() { union() { d_display(); d_encoder(); d_buzzer(); d_switch(); } union() { d_powerbank(); d_breadboard(); d_sensor(); d_cable(); } }
