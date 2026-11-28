@@ -102,7 +102,7 @@ button:disabled{opacity:.4}
 
 <main>
   <header>
-    <h1>⚽ Football Timer</h1>
+    <h1 id="title">⚽ Football Timer</h1>
     <div class="pills">
       <div class="pill"><span class="dot" id="sensorDot"></span><span id="sensorTxt">Sensor</span></div>
       <div class="pill"><span class="dot" id="connDot"></span><span id="connTxt">…</span></div>
@@ -249,7 +249,7 @@ const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
 function heroInfo() {
-  if (!online && !S) return ['wait', 'Connecting…', 'Join the Wi-Fi “FootballTimer”'];
+  if (!online && !S) return ['wait', 'Connecting…', 'Join the timer’s Wi-Fi (FootballTimer…)'];
   if (gate()) switch (S.st) {
     case 'idle':    return ['', 'Paused', 'Press the knob on the box to arm'];
     case 'armed':   return S.ready ? ['ready', 'Ready', 'Pass the sensor to start']
@@ -276,6 +276,8 @@ function heroInfo() {
 
 function renderStatic() {
   if (!S) return;
+  const name = 'Football Timer' + (S.box > 1 ? ' ' + S.box : '');
+  if (document.title !== name) { document.title = name; $('title').textContent = '⚽ ' + name; }
   const [cls, label, sub] = heroInfo();
   $('hero').className = 'hero ' + cls;
   $('label').textContent = label;

@@ -130,7 +130,14 @@ No extra libraries are needed.
 | `BUZZER_ACTIVE_HIGH` | `true` for the Otronic buzzer. If it beeps all the time and goes quiet when it should beep, set `false`. |
 | `SENSOR_USE_INTERNAL_PULLUP` | Leave `false` when you use the divider. |
 | `ENCODER_REVERSE` | Turning right makes the number go down? Set `true`. |
-| `AP_SSID` / `AP_PASS` | The Wi-Fi name and password. |
+| `BOX_NUMBER` | Building more than one box? Give each its own number before you upload: box 1 makes the Wi-Fi **FootballTimer**, box 2 **FootballTimer2**, box 3 **FootballTimer3** … The phone page shows the number in its title. |
+| `AP_PASS` | The Wi-Fi password (the same for every box). |
+
+With arduino-cli you can also set the number without editing the code:
+
+```
+arduino-cli upload ... --build-property "compiler.cpp.extra_flags=-DBOX_NUMBER=2" football_timer
+```
 
 ---
 
@@ -211,7 +218,8 @@ After a firmware update, reload the page on the phone once.
 
 ### The phone
 
-1. Connect to the Wi-Fi **FootballTimer** (password `goal12345`).
+1. Connect to the Wi-Fi **FootballTimer** (password `goal12345`). A second box is
+   **FootballTimer2**, a third **FootballTimer3**, and so on.
    Your phone may warn "no internet". Choose to **stay connected**.
 2. Open **http://192.168.4.1** in the browser.
 3. Tap **Start** (this turns on the phone sound; on iPhone the ringer switch must be on).

@@ -28,7 +28,13 @@
 
 // ============================ CONFIG ============================
 
-const char* AP_SSID = "FootballTimer";
+// Building more than one box? Give each its own number, so each makes its own Wi-Fi:
+//   box 1 -> "FootballTimer", box 2 -> "FootballTimer2", box 3 -> "FootballTimer3" ...
+// Change the number here before you upload to that box.
+#ifndef BOX_NUMBER
+#define BOX_NUMBER 1
+#endif
+
 const char* AP_PASS = "goal12345";       // at least 8 characters
 
 // ---- pins (ESP32-C3 SuperMini) ----
@@ -614,7 +620,8 @@ String stateJson() {
   int shown = min((int)nRuns, (int)MAX_RESULTS);
 
   j.reserve(600 + (shown + nLb) * 56);
-  j += "{\"mode\":\""; j += cfg.mode == MODE_GATE ? "gate" : "shot";
+  j += "{\"box\":"; j += BOX_NUMBER;
+  j += ",\"mode\":\""; j += cfg.mode == MODE_GATE ? "gate" : "shot";
   j += "\",\"st\":\""; j += stateName(state);
   j += "\",\"ready\":"; j += ready ? "true" : "false";
   j += ",\"sensor\":";  j += sensorRaw ? "true" : "false";
@@ -720,8 +727,10 @@ void setup() {
   attachInterrupt(digitalPinToInterrupt(PIN_ENC_CLK), onEncoder, CHANGE);
   attachInterrupt(digitalPinToInterrupt(PIN_ENC_DT), onEncoder, CHANGE);
 
+  String ssid = "FootballTimer";
+  if (BOX_NUMBER > 1) ssid += BOX_NUMBER;
   WiFi.mode(WIFI_AP);
-  WiFi.softAP(AP_SSID, AP_PASS);
+  WiFi.softAP(ssid.c_str(), AP_PASS);
   // Many SuperMini boards have a weak antenna design and drop Wi-Fi at full power.
   WiFi.setTxPower(WIFI_POWER_8_5dBm);
 
@@ -744,7 +753,7 @@ void setup() {
 
   clearStart = millis();
   setArmed();
-  Serial.printf("Wi-Fi \"%s\" up. Open http://%s\n", AP_SSID, WiFi.softAPIP().toString().c_str());
+  Serial.printf("Box %d: Wi-Fi \"%s\" up. Open http://%s\n", BOX_NUMBER, ssid.c_str(), WiFi.softAPIP().toString().c_str());
 }
 
 void loop() {
