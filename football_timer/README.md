@@ -158,6 +158,7 @@ The box remembers the mode, also after you turn it off.
 | `-` | Waiting: something is in front of the sensor. Clear it for 1 second. |
 | `4, 3, 2, 1` | Counting down. |
 | `0` blinking | Time's up. |
+| `G` | Goal! The coach tapped **Goal** on the phone. |
 | `P` | Standby. The sensor does nothing. |
 | digit blinking fast | You're turning the knob to set the seconds. |
 
@@ -170,6 +171,13 @@ The box remembers the mode, also after you turn it off.
 After time runs out, the box is ready again by itself after 2.5 seconds, as soon as nothing is in front of the sensor.
 
 **Beeps:** short beep = start, ticks on the last 3 seconds, long beep = time up. A tiny beep means the box is ready.
+
+**Goal button (coach).** While the countdown runs, the phone shows a big green **⚽ Goal!**
+button. Tap it when the ball goes in: the clock stops where it was, the time-up horn
+doesn't sound, the box shows `G` and the phone shows how long the player took
+("Scored in 3.4 s"). The phone plays a short goal tune (if phone sound is on); the box
+stays quiet. After 2.5 s the box is ready for the next player. A tap that arrives after
+time already ran out doesn't count.
 
 ### The box — gate
 

@@ -134,6 +134,8 @@ uint32_t runStart = 0;
 int64_t runStartUs = 0;          // same moment in microseconds, for exact times
 uint32_t doneAt = 0;
 uint32_t lastTickSec = 99;
+bool scored = false;         // shot clock: the coach tapped Goal before time ran out
+uint32_t goalMs = 0;         // how long the player took to score
 
 // gate mode
 bool gateLeft = false;       // sensor has been clear since the start (player went through)
@@ -241,6 +243,7 @@ const uint8_t SEG_DASH  = 0x40;   // -
 const uint8_t SEG_P     = 0x73;   // P (paused)
 const uint8_t SEG_BLANK = 0x00;
 const uint8_t SEG_F     = 0x71;   // F (finish box: finish sent)
+const uint8_t SEG_G     = 0x3D;   // G (shot clock: goal)
 const uint32_t LINK_MAGIC = 0x4B4E4C46;   // "FLNK": ignore radio messages from anything else
 
 uint8_t shownSegs = 0xFF;
@@ -323,6 +326,7 @@ void startAttempt(int64_t tUs) {
   runStartUs = tUs;
   runStart = (uint32_t)(tUs / 1000);
   lastTickSec = 99;
+  scored = false;
   gateLeft = false;
   strcpy(runName, nextName);   // the phone can already enter the next runner while this one runs
   adjustAt = 0;
@@ -392,9 +396,23 @@ uint8_t& knobSetting() {
   return gateLike() ? cfg.gateMinS : cfg.durationS;
 }
 
+// Shot clock: the coach saw a goal and tapped Goal on the phone. Stop the clock
+// without the time-up horn.
+void scoreGoal() {
+  if (state != ST_RUNNING || cfg.mode != MODE_SHOT) return;
+  goalMs = millis() - runStart;
+  scored = true;
+  state = ST_DONE;
+  doneAt = millis();
+  patIdx = patLen;           // cut off a tick that may be beeping
+  buzzerWrite(false);
+  fireEvent("goal");
+}
+
 void finishAttempt() {   // shot clock: time is up
   state = ST_DONE;
   doneAt = millis();
+  scored = false;
   fireEvent("timeout");
   playPattern(BEEP_TIMEOUT, 1);
 }
@@ -706,7 +724,8 @@ void updateDisplay() {
         break;
       }
       default:  // ST_DONE
-        segs = blinkSlow ? DIGITS[0] : SEG_BLANK;              // time up
+        if (scored) segs = SEG_G;                               // goal
+        else segs = blinkSlow ? DIGITS[0] : SEG_BLANK;          // time up
         break;
     }
   }
@@ -845,6 +864,8 @@ String stateJson() {
   j += ",\"sensor\":";  j += sensorRaw ? "true" : "false";
   j += ",\"rem\":";     j += rem;
   j += ",\"el\":";      j += el;
+  j += ",\"goal\":";    j += scored ? "true" : "false";
+  j += ",\"gt\":";      j += goalMs;
   j += ",\"best\":";    j += bestMs;
   j += ",\"res\":[";
   for (int i = 0; i < shown; i++) {   // newest first
@@ -889,6 +910,8 @@ void handleCmd() {
     if (state != ST_RUNNING) setArmed();
   } else if (c == "pause") {
     setIdle();
+  } else if (c == "goal") {
+    scoreGoal();
   } else if (c == "invalid") {
     toggleInvalid(server.arg("id").toInt());
   } else if (c == "clear") {

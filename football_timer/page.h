@@ -43,6 +43,7 @@ h1{font-size:18px;margin:0;white-space:nowrap}
 
 .wide{display:block;width:100%;margin-top:14px}
 #standbyBtn{font-size:18px}
+#goalBtn{font-size:30px;padding:26px 12px;background:var(--ready);color:#fff;border-color:var(--ready)}
 #standbyBtn.wake{background:var(--ready);color:#fff;border-color:var(--ready)}
 button{font:inherit;border:0;border-radius:14px;padding:16px 12px;font-weight:700;cursor:pointer;
   background:var(--card);color:var(--text);border:1px solid var(--line)}
@@ -133,6 +134,7 @@ button:disabled{opacity:.4}
     <div class="bar" id="bar"><div id="barFill"></div></div>
   </section>
 
+  <button id="goalBtn" class="wide hidden">⚽ Goal!</button>
   <button id="standbyBtn" class="wide">Standby</button>
 
 
@@ -214,6 +216,7 @@ const SOUND = {
   start:   () => tone(880, 0.15, 'square', 0.3),
   tick:    () => tone(660, 0.08, 'square', 0.3),
   timeout: () => { tone(233, 1.1, 'sawtooth', 0.35); tone(311, 1.1, 'sawtooth', 0.35); buzz([400, 100, 400]); },
+  goal:    () => { tone(784, 0.12, 'sine', 0.3); tone(988, 0.12, 'sine', 0.3, 0.12); tone(1319, 0.3, 'sine', 0.3, 0.24); buzz([80, 60, 80]); },
   finish:  () => { tone(880, 0.1, 'square', 0.3); tone(1320, 0.35, 'square', 0.3, 0.15); buzz([100, 80, 300]); },
 };
 function buzz(p) { if (phoneSound && navigator.vibrate) navigator.vibrate(p); }
@@ -294,8 +297,9 @@ function heroInfo() {
     case 'idle':    return standby;
     case 'armed':   return S.ready ? ['ready', 'Ready', 'Dribble past the sensor']
                                    : ['wait', 'Waiting', 'Clear the sensor…'];
-    case 'running': return ['run', 'Go!', 'Score!'];
-    default:        return ['bad', 'Time up', 'Ready again in a moment…'];
+    case 'running': return ['run', 'Go!', 'Score! Coach: tap Goal when it goes in.'];
+    default:        return S.goal ? ['ready', 'Goal!', 'Scored in ' + (S.gt / 1000).toFixed(1) + ' s']
+                                  : ['bad', 'Time up', 'Ready again in a moment…'];
   }
 }
 
@@ -330,6 +334,7 @@ function renderStatic() {
   }
   const f = fin();
   ['durCard', 'startBtn', 'standbyBtn'].forEach(id => $(id).classList.toggle('hidden', f));
+  $('goalBtn').classList.toggle('hidden', !(S.mode === 'shot' && running));
   const idle = S.st === 'idle';
   $('standbyBtn').textContent = idle ? 'Wake up' : running ? 'Stop run and standby' : 'Standby';
   $('standbyBtn').classList.toggle('wake', idle);
@@ -396,7 +401,7 @@ function frame() {
         lastTickSec = sec;
       }
     } else if (S.st === 'done') {
-      rem = 0;
+      rem = S.goal ? Math.max(0, S.dur - S.gt) : 0;   // goal: freeze the clock where it was
     }
     $('big').textContent = (rem / 1000).toFixed(1);
     $('barFill').style.width = (100 * rem / S.dur) + '%';
@@ -408,6 +413,7 @@ function frame() {
 const shown = {};
 function setHtml(id, html) { if (shown[id] !== html) { shown[id] = html; $(id).innerHTML = html; } }
 
+$('goalBtn').onclick = () => { audio(); cmd('goal'); };
 $('standbyBtn').onclick = () => { if (S) { audio(); cmd(S.st === 'idle' ? 'arm' : 'pause'); } };
 
 $('clearBtn').onclick = () => {
