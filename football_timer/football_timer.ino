@@ -6,6 +6,9 @@
                 Score before it hits zero.
     Gate        The sensor is the start AND the finish line. First pass starts the
                 clock, the next pass stops it. Good for a run around a cone and back.
+    Two boxes   One box is the start, a second box is the finish (sprints, one-way
+                courses). The boxes talk by radio (ESP-NOW); the phone connects to
+                the start box.
 
   On the box:
     - 1-digit 7-segment display: countdown (shot clock) / seconds counting up and
@@ -24,6 +27,9 @@
 #include <WebServer.h>
 #include <Preferences.h>
 #include <LittleFS.h>
+#include <esp_now.h>
+#include <esp_wifi.h>
+#include <esp_timer.h>
 #include "page.h"
 
 // ============================ CONFIG ============================
@@ -75,13 +81,30 @@ const uint16_t MAX_RUNS          = 200;  // the box remembers this many runs (ol
 const uint8_t  MAX_PLAYERS       = 20;   // leaderboard size
 const uint8_t  NAME_LEN          = 16;   // max bytes in a runner's name
 
+// ---- two boxes ----
+const uint8_t  WIFI_CHANNEL      = 1;    // both boxes must use the same channel for the radio link
+const uint32_t PING_EVERY_MS     = 300;  // start box calls the finish box this often (also syncs the clocks)
+const uint32_t LINK_LOST_MS      = 2000; // no answer this long = not connected
+const uint32_t FINISH_REARM_MS   = 500;  // finish box: sensor must be clear this long before the next finish
+
 // ================================================================
 
 WebServer server(80);
 Preferences prefs;
 
 enum State : uint8_t { ST_IDLE, ST_ARMED, ST_RUNNING, ST_DONE };
-enum Mode : uint8_t { MODE_SHOT, MODE_GATE };
+enum Mode : uint8_t { MODE_SHOT, MODE_GATE, MODE_START, MODE_FINISH };
+
+// Radio message between the start box and the finish box. Times are esp_timer microseconds
+// on the clock of the box that wrote them.
+enum MsgType : uint8_t { MSG_PING = 1, MSG_PONG, MSG_FIN, MSG_ACK };
+struct __attribute__((packed)) LinkMsg {
+  uint32_t magic;
+  uint8_t type, box, flags;   // flags bit 0 = finish box sensor blocked
+  uint16_t seq;
+  int64_t t1, t2, t3;
+};
+struct RxItem { LinkMsg m; uint8_t mac[6]; int64_t at; };
 struct Run { uint32_t id; uint32_t ms; bool invalid; char name[NAME_LEN + 1]; };  // one run
 struct Player { char name[NAME_LEN + 1]; uint32_t best; uint16_t runs; };  // leaderboard row
 struct Beep { uint16_t on, off; };   // declared up here for Arduino's auto-prototypes
@@ -108,6 +131,7 @@ struct Settings {
 State state = ST_IDLE;
 bool ready = false;          // armed AND sensor has been clear long enough
 uint32_t runStart = 0;
+int64_t runStartUs = 0;          // same moment in microseconds, for exact times
 uint32_t doneAt = 0;
 uint32_t lastTickSec = 99;
 
@@ -117,11 +141,37 @@ Run runs[MAX_RUNS];          // oldest first; the leaderboard is worked out from
 uint16_t nRuns = 0;
 uint32_t nextRunId = 1;
 bool runsDirty = false;      // runs changed and must be written to flash
+
+// two boxes: the other box
+QueueHandle_t rxQ;                 // radio messages, handed from the Wi-Fi task to loop()
+const uint8_t BCAST[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+uint8_t peerMac[6];
+bool havePeer = false;
+uint32_t lastHeardAt = 0;
+uint8_t peerBox = 0;
+bool peerSensor = false;           // start box: is the finish box's sensor blocked?
+// start box: clock sync with the finish box
+struct SyncSample { int64_t rtt, offset; };
+SyncSample syncs[8];
+uint8_t nSync = 0, syncIdx = 0;
+int64_t clockOffset = 0;           // finish clock minus start clock, in us
+int64_t linkRtt = 0;
+uint32_t lastPingAt = 0;
+uint16_t pingSeq = 0;
+uint16_t lastFinSeq = 0xFFFF;
+// finish box
+bool finReady = false;             // sensor has been clear long enough for the next finish
+bool finPending = false;           // a finish was sent but not confirmed yet
+uint16_t finSeq = 0;
+int64_t finAtUs = 0;
+uint32_t finFirstAt = 0, finSentAt = 0, finAckAt = 0;
 char nextName[NAME_LEN + 1] = "";   // set on the phone: who runs next
 char runName[NAME_LEN + 1] = "";    // who is running now (copied from nextName at the start)
 
 bool sensorRaw = false;      // true = sensor sees something
 uint32_t detectStart = 0;
+int64_t detectStartUs = 0;
+volatile int64_t sensorFallUs = 0;   // set by the interrupt the moment the beam breaks
 uint32_t clearStart = 0;
 
 uint32_t eventId = 0;
@@ -189,6 +239,8 @@ const uint8_t DIGITS[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F
 const uint8_t SEG_DASH  = 0x40;   // -
 const uint8_t SEG_P     = 0x73;   // P (paused)
 const uint8_t SEG_BLANK = 0x00;
+const uint8_t SEG_F     = 0x71;   // F (finish box: finish sent)
+const uint32_t LINK_MAGIC = 0x4B4E4C46;   // "FLNK": ignore radio messages from anything else
 
 uint8_t shownSegs = 0xFF;
 
@@ -261,10 +313,14 @@ void setIdle() {
   ready = false;
 }
 
-// t = the moment the player broke the beam (or now, when started by hand)
-void startAttempt(uint32_t t) {
+// Gate and two-box start work the same on this box: start here, results and leaderboard here.
+bool gateLike() { return cfg.mode == MODE_GATE || cfg.mode == MODE_START; }
+
+// tUs = the moment the player broke the beam (or now, when started by hand)
+void startAttempt(int64_t tUs) {
   state = ST_RUNNING;
-  runStart = t;
+  runStartUs = tUs;
+  runStart = (uint32_t)(tUs / 1000);
   lastTickSec = 99;
   gateLeft = false;
   strcpy(runName, nextName);   // the phone can already enter the next runner while this one runs
@@ -294,8 +350,7 @@ void cleanName(const String& in, char* out) {
   out[n] = 0;
 }
 
-void finishGate(uint32_t t) {   // gate mode: player came back through the sensor
-  uint32_t ms = t - runStart;
+void finishRun(uint32_t ms) {   // gate / two boxes: save the run
   state = ST_DONE;
   doneAt = millis();
   if (nRuns == MAX_RUNS) {   // full: forget the oldest run
@@ -333,7 +388,7 @@ void clearResults() {
 
 // The knob sets the countdown in shot clock mode and the minimum time in gate mode.
 uint8_t& knobSetting() {
-  return cfg.mode == MODE_GATE ? cfg.gateMinS : cfg.durationS;
+  return gateLike() ? cfg.gateMinS : cfg.durationS;
 }
 
 void finishAttempt() {   // shot clock: time is up
@@ -343,9 +398,150 @@ void finishAttempt() {   // shot clock: time is up
   playPattern(BEEP_TIMEOUT, 1);
 }
 
+// The interrupt notes the exact moment the beam breaks, so the time doesn't depend on
+// how busy the main loop is (the web server can hold it up for a few ms).
+void IRAM_ATTR onSensorEdge() {
+  if (digitalRead(PIN_SENSOR) == LOW) sensorFallUs = esp_timer_get_time();
+}
+
+// ============================ TWO BOXES =========================
+// The start box calls (PING) every 300 ms; the finish box answers (PONG). From the
+// timestamps the start box works out the difference between the two clocks, like NTP.
+// When the finish beam breaks, the finish box sends that moment (FIN) until the start box
+// confirms it (ACK). So a lost message only delays the result, it never changes the time.
+
+void onLinkRecv(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
+  if (len != sizeof(LinkMsg)) return;
+  RxItem it;
+  it.at = esp_timer_get_time();          // arrival time, as early as possible
+  memcpy(&it.m, data, sizeof(LinkMsg));
+  if (it.m.magic != LINK_MAGIC) return;
+  memcpy(it.mac, info->src_addr, 6);
+  xQueueSend(rxQ, &it, 0);
+}
+
+void sendMsg(const uint8_t* mac, uint8_t type, uint16_t seq, int64_t t1, int64_t t2, int64_t t3, uint8_t flags) {
+  LinkMsg m = {LINK_MAGIC, type, (uint8_t)BOX_NUMBER, flags, seq, t1, t2, t3};
+  esp_now_send(mac, (const uint8_t*)&m, sizeof m);
+}
+
+void addPeer(const uint8_t* mac) {
+  if (esp_now_is_peer_exist(mac)) return;
+  esp_now_peer_info_t p = {};
+  memcpy(p.peer_addr, mac, 6);
+  p.channel = 0;              // the channel we're on
+  p.ifidx = WIFI_IF_AP;
+  p.encrypt = false;
+  esp_now_add_peer(&p);
+}
+
+bool linkOk() { return havePeer && millis() - lastHeardAt < LINK_LOST_MS; }
+
+// Stick with one other box; switch to a new one only after the old one has been gone a while.
+bool acceptPeer(const uint8_t* mac) {
+  if (havePeer && memcmp(mac, peerMac, 6) == 0) return true;
+  if (havePeer && millis() - lastHeardAt < 3 * LINK_LOST_MS) return false;
+  memcpy(peerMac, mac, 6);
+  havePeer = true;
+  addPeer(mac);
+  nSync = 0;
+  return true;
+}
+
+void resetLink() {
+  havePeer = false;
+  nSync = 0;
+  finPending = false;
+  finReady = false;
+}
+
+void remoteFinish(int64_t tUs) {   // start box: finish moment, already on our clock
+  if (state != ST_RUNNING || cfg.mode != MODE_START) return;
+  int64_t us = tUs - runStartUs;
+  if (us < (int64_t)cfg.gateMinS * 1000000) return;   // too soon: someone walked past the finish
+  finishRun((uint32_t)((us + 500) / 1000));
+}
+
+void handleLink(uint32_t now) {
+  RxItem it;
+  while (xQueueReceive(rxQ, &it, 0) == pdTRUE) {
+    const LinkMsg& m = it.m;
+    if (cfg.mode == MODE_START) {
+      if (m.type == MSG_PONG && acceptPeer(it.mac)) {
+        lastHeardAt = now;
+        peerBox = m.box;
+        peerSensor = m.flags & 1;
+        // t1 = we sent, t2 = finish received, t3 = finish answered, it.at = we received
+        int64_t rtt = (it.at - m.t1) - (m.t3 - m.t2);
+        if (rtt >= 0 && rtt < 50000) {
+          syncs[syncIdx] = {rtt, ((m.t2 - m.t1) + (m.t3 - it.at)) / 2};
+          syncIdx = (syncIdx + 1) % 8;
+          if (nSync < 8) nSync++;
+          int b = 0;   // trust the quickest round trip of the last 8: least delay, best estimate
+          for (int i = 1; i < nSync; i++) if (syncs[i].rtt < syncs[b].rtt) b = i;
+          clockOffset = syncs[b].offset;
+          linkRtt = syncs[b].rtt;
+        }
+      } else if (m.type == MSG_FIN && havePeer && memcmp(it.mac, peerMac, 6) == 0) {
+        lastHeardAt = now;
+        sendMsg(peerMac, MSG_ACK, m.seq, 0, 0, 0, 0);
+        if (m.seq != lastFinSeq) {     // the finish box repeats until we confirm; count it once
+          lastFinSeq = m.seq;
+          if (nSync) remoteFinish(m.t2 - clockOffset);
+        }
+      }
+    } else if (cfg.mode == MODE_FINISH) {
+      if (m.type == MSG_PING && acceptPeer(it.mac)) {
+        lastHeardAt = now;
+        peerBox = m.box;
+        sendMsg(peerMac, MSG_PONG, m.seq, m.t1, it.at, esp_timer_get_time(), sensorRaw ? 1 : 0);
+      } else if (m.type == MSG_ACK && havePeer && memcmp(it.mac, peerMac, 6) == 0 && finPending && m.seq == finSeq) {
+        finPending = false;
+        finAckAt = now;
+        playPattern(BEEP_START, 1);
+      }
+    }
+  }
+
+  if (cfg.mode == MODE_START && now - lastPingAt >= PING_EVERY_MS) {
+    lastPingAt = now;
+    sendMsg(BCAST, MSG_PING, pingSeq++, esp_timer_get_time(), 0, 0, 0);
+  }
+}
+
+// Finish box: no clock, no results. It only watches its beam and tells the start box.
+void updateFinish(uint32_t now) {
+  readSensor(now);
+  bool detected = sensorRaw && (now - detectStart >= TRIGGER_STABLE_MS);
+  uint32_t clearFor = sensorRaw ? 0 : now - clearStart;
+  if (!finReady && !sensorRaw && clearFor >= FINISH_REARM_MS) finReady = true;
+  if (finReady && detected && linkOk()) {
+    finReady = false;
+    finSeq++;
+    finAtUs = detectStartUs;
+    finPending = true;
+    finFirstAt = now;
+    finSentAt = 0;
+  }
+  if (finPending) {
+    if (now - finFirstAt > 3000) finPending = false;   // start box never confirmed: give up
+    else if (finSentAt == 0 || now - finSentAt >= 40) {
+      sendMsg(peerMac, MSG_FIN, finSeq, 0, finAtUs, 0, 0);
+      finSentAt = now;
+    }
+  }
+}
+
 void readSensor(uint32_t now) {
   bool raw = digitalRead(PIN_SENSOR) == LOW;   // NPN output pulls LOW on detection
-  if (raw && !sensorRaw) detectStart = now;
+  if (raw && !sensorRaw) {
+    noInterrupts();
+    int64_t fall = sensorFallUs;
+    interrupts();
+    int64_t t = esp_timer_get_time();
+    detectStartUs = (fall && t - fall < 100000) ? fall : t;   // fall back to "now" if the edge was missed
+    detectStart = (uint32_t)(detectStartUs / 1000);
+  }
   if (!raw && sensorRaw) clearStart = now;
   sensorRaw = raw;
 }
@@ -388,7 +584,7 @@ void handleInputs(uint32_t now) {
   }
   if (btnDown && !btnLongFired && now - btnDownAt >= LONG_PRESS_MS) {
     btnLongFired = true;
-    if (state != ST_RUNNING) startAttempt(now);
+    if (state != ST_RUNNING) startAttempt(esp_timer_get_time());
   }
 }
 
@@ -405,20 +601,25 @@ void updateLogic() {
       break;
 
     case ST_ARMED:
-      if (!ready && !sensorRaw && clearFor >= ARM_CLEAR_MS) {
+      if (ready && cfg.mode == MODE_START && !linkOk()) ready = false;   // no finish box, no start
+      if (!ready && !sensorRaw && clearFor >= ARM_CLEAR_MS && (cfg.mode != MODE_START || linkOk())) {
         ready = true;
         playPattern(BEEP_ARMED, 1);
       }
-      if (ready && detected) startAttempt(detectStart);
+      if (ready && detected) startAttempt(detectStartUs);
       break;
 
     case ST_RUNNING: {
-      if (cfg.mode == MODE_GATE) {
+      if (gateLike()) {
         uint32_t el = now - runStart;
-        if (!sensorRaw && clearFor >= GATE_CLEAR_MS) gateLeft = true;
-        if (gateLeft && detected && detectStart - runStart >= (uint32_t)cfg.gateMinS * 1000) {
-          finishGate(detectStart);
-        } else if (el >= GATE_MAX_MS) {
+        if (cfg.mode == MODE_GATE) {   // two boxes: the finish comes from the other box (handleLink)
+          if (!sensorRaw && clearFor >= GATE_CLEAR_MS) gateLeft = true;
+          if (gateLeft && detected && detectStart - runStart >= (uint32_t)cfg.gateMinS * 1000) {
+            finishRun((uint32_t)((detectStartUs - runStartUs + 500) / 1000));
+            break;
+          }
+        }
+        if (el >= GATE_MAX_MS) {
           fireEvent("cancel");
           setArmed();
         }
@@ -440,7 +641,7 @@ void updateLogic() {
     }
 
     case ST_DONE:
-      if (now - doneAt >= (cfg.mode == MODE_GATE ? GATE_SHOW_MS : REARM_DELAY_MS)) setArmed();
+      if (now - doneAt >= (gateLike() ? GATE_SHOW_MS : REARM_DELAY_MS)) setArmed();
       break;
   }
 }
@@ -451,15 +652,26 @@ void updateDisplay() {
   bool blinkSlow = (now / 400) % 2 == 0;
   uint8_t segs;
 
+  if (cfg.mode == MODE_FINISH) {
+    // finish box: "F" just after a finish, "0" ready, "-" sensor blocked, blinking "-" = no start box
+    if (finAckAt && now - finAckAt < 2000) segs = SEG_F;
+    else if (!linkOk()) segs = blinkSlow ? SEG_DASH : SEG_BLANK;
+    else segs = finReady ? DIGITS[0] : SEG_DASH;
+    showSegments(segs);
+    digitalWrite(PIN_LED, linkOk() ? LOW : HIGH);
+    return;
+  }
+
   if (state != ST_RUNNING && adjustAt && now - adjustAt < ADJUST_SHOW_MS) {
     segs = blinkFast ? DIGITS[knobSetting()] : SEG_BLANK;      // setting seconds
-  } else if (cfg.mode == MODE_GATE) {
+  } else if (gateLike()) {
     switch (state) {
       case ST_IDLE:
         segs = SEG_P;
         break;
       case ST_ARMED:
-        segs = ready ? DIGITS[0] : SEG_DASH;                    // "0" = ready to start
+        if (cfg.mode == MODE_START && !linkOk()) segs = blinkSlow ? SEG_DASH : SEG_BLANK;   // no finish box
+        else segs = ready ? DIGITS[0] : SEG_DASH;               // "0" = ready to start
         break;
       case ST_RUNNING:
         segs = DIGITS[((now - runStart) / 1000) % 10];          // seconds counting up
@@ -511,7 +723,7 @@ void loadSettings() {
   cfg.gateMinS  = prefs.getUChar("gmin", 3);
   prefs.end();
   if (cfg.durationS < 1 || cfg.durationS > MAX_SECONDS) cfg.durationS = 5;
-  if (cfg.mode > MODE_GATE) cfg.mode = MODE_SHOT;
+  if (cfg.mode > MODE_FINISH) cfg.mode = MODE_SHOT;
   if (cfg.gateMinS < 1 || cfg.gateMinS > MAX_SECONDS) cfg.gateMinS = 3;
 }
 
@@ -621,7 +833,8 @@ String stateJson() {
 
   j.reserve(600 + (shown + nLb) * 56);
   j += "{\"box\":"; j += BOX_NUMBER;
-  j += ",\"mode\":\""; j += cfg.mode == MODE_GATE ? "gate" : "shot";
+  static const char* const MODE_NAMES[] = {"shot", "gate", "start", "finish"};
+  j += ",\"mode\":\""; j += MODE_NAMES[cfg.mode];
   j += "\",\"st\":\""; j += stateName(state);
   j += "\",\"ready\":"; j += ready ? "true" : "false";
   j += ",\"sensor\":";  j += sensorRaw ? "true" : "false";
@@ -645,6 +858,11 @@ String stateJson() {
   }
   j += "],\"next\":\""; j += nextName;
   j += "\",\"run\":\""; j += runName; j += "\"";
+  j += ",\"link\":{\"ok\":"; j += linkOk() ? "true" : "false";
+  j += ",\"box\":"; j += peerBox;
+  j += ",\"sensor\":"; j += peerSensor ? "true" : "false";
+  j += ",\"rtt\":"; j += (int32_t)linkRtt;
+  j += "}";
   j += ",\"dur\":";     j += durMs;
   j += ",\"max\":";     j += MAX_SECONDS;
   j += ",\"ev\":";      j += eventId;
@@ -688,9 +906,11 @@ void handleSettings() {
   if (server.hasArg("buzz"))  cfg.buzzer    = server.arg("buzz") == "1";
   if (server.hasArg("gmin"))  cfg.gateMinS  = constrain(server.arg("gmin").toInt(), 1, (long)MAX_SECONDS);
   if (server.hasArg("mode")) {
-    uint8_t m = server.arg("mode") == "gate" ? MODE_GATE : MODE_SHOT;
+    String a = server.arg("mode");
+    uint8_t m = a == "gate" ? MODE_GATE : a == "start" ? MODE_START : a == "finish" ? MODE_FINISH : MODE_SHOT;
     if (m != cfg.mode) {
       cfg.mode = m;
+      resetLink();
       if (state != ST_IDLE) setArmed();   // start fresh in the new mode
     }
   }
@@ -726,13 +946,23 @@ void setup() {
   encPrev = (digitalRead(PIN_ENC_CLK) << 1) | digitalRead(PIN_ENC_DT);
   attachInterrupt(digitalPinToInterrupt(PIN_ENC_CLK), onEncoder, CHANGE);
   attachInterrupt(digitalPinToInterrupt(PIN_ENC_DT), onEncoder, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(PIN_SENSOR), onSensorEdge, CHANGE);
 
   String ssid = "FootballTimer";
   if (BOX_NUMBER > 1) ssid += BOX_NUMBER;
   WiFi.mode(WIFI_AP);
-  WiFi.softAP(ssid.c_str(), AP_PASS);
+  WiFi.softAP(ssid.c_str(), AP_PASS, WIFI_CHANNEL);
   // Many SuperMini boards have a weak antenna design and drop Wi-Fi at full power.
   WiFi.setTxPower(WIFI_POWER_8_5dBm);
+
+  // radio link to the other box (two-box mode)
+  rxQ = xQueueCreate(16, sizeof(RxItem));
+  if (esp_now_init() == ESP_OK) {
+    esp_now_register_recv_cb(onLinkRecv);
+    addPeer(BCAST);
+  } else {
+    Serial.println("ESP-NOW failed: two-box mode won't work");
+  }
 
   server.on("/", HTTP_GET, [] {   // no-store: after a firmware update the phone must not keep the old page
     server.sendHeader("Cache-Control", "no-store");
@@ -757,7 +987,9 @@ void setup() {
 }
 
 void loop() {
-  updateLogic();
+  handleLink(millis());
+  if (cfg.mode == MODE_FINISH) updateFinish(millis());
+  else updateLogic();
   // Save between runs, never while the clock runs: writing flash takes a moment
   // and would make the finish time late.
   if (runsDirty && state != ST_RUNNING) saveRuns();

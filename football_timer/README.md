@@ -1,11 +1,13 @@
 # Football Timer
 
-Two modes, picked on the phone page:
+Three modes, picked on the phone page:
 
 - **Shot clock:** a player dribbles past the sensor → a countdown starts → score before it hits zero.
-- **Start / finish gate:** the sensor is both the start and the finish line. The first pass
+- **Gate:** the sensor is both the start and the finish line. The first pass
   starts the clock, the next pass stops it. For a run around a cone and back, a dribble
   course, a sprint there and back.
+- **Two boxes:** one box is the start line, a second box is the finish line. For sprints
+  (10, 20, 30 m) and one-way courses. The boxes talk to each other by radio.
 
 - **On the box:** a 1-digit display shows the seconds, a knob sets them (1–9 s), a buzzer beeps.
 - **On the phone (optional):** live countdown, settings and a loud horn.
@@ -145,7 +147,7 @@ arduino-cli upload ... --build-property "compiler.cpp.extra_flags=-DBOX_NUMBER=2
 
 ### Choosing the mode
 
-Open the phone page and tap **Shot clock** or **Start / finish gate** at the top.
+Open the phone page and tap **Shot clock**, **Gate** or **Two boxes** at the top.
 The box remembers the mode, also after you turn it off.
 
 ### The box — shot clock
@@ -169,7 +171,7 @@ After time runs out, the box is ready again by itself after 2.5 seconds, as soon
 
 **Beeps:** short beep = start, ticks on the last 3 seconds, long beep = time up. A tiny beep means the box is ready.
 
-### The box — start / finish gate
+### The box — gate
 
 | Display | Meaning |
 |---|---|
@@ -215,6 +217,47 @@ it. Tapping **Undo** counts it again. You can do this for the last 10 runs; the 
 remembers the last 200 runs for the leaderboard.
 
 After a firmware update, reload the page on the phone once.
+
+### Two boxes: start and finish
+
+You need two boxes with **different box numbers** (see `BOX_NUMBER`), for example box 1
+and box 2. Both must have this firmware.
+
+**Setting up (once; the boxes remember it):**
+
+1. Connect your phone to the box that will be the **finish** (for example
+   **FootballTimer2**). Tap **Two boxes**, then **Finish**.
+2. Connect your phone to the other box (**FootballTimer**). Tap **Two boxes**, then **Start**.
+3. Within a second or two the start box shows **"Finish box 2 connected"**. The phone stays
+   on the start box from now on: the clock, names, leaderboard and invalid runs all live there.
+
+**Running:**
+
+- Pass the **start box** → the clock starts. Pass the **finish box** → the clock stops,
+  the start box beeps twice and the phone shows the time.
+- The **minimum time** works as in Gate mode: a finish earlier than that after the start
+  is ignored (someone walking past the finish box). Set it below the fastest run.
+- The start box only gets ready when the finish box is connected.
+
+**What the displays show:**
+
+| Start box | Finish box | Meaning |
+|---|---|---|
+| `0` | `0` | Both ready |
+| `-` blinking | `-` blinking | The boxes can't hear each other |
+| `-` | `-` | That box's sensor is blocked |
+| seconds counting up | `0` | Running |
+| the time, digit by digit | `F` | Finish! (`F` = finish sent to the start box) |
+
+**How exact is it?** Each box notes the moment its own beam breaks, to the microsecond.
+The boxes compare their clocks three times a second, and the finish box sends the exact
+moment of the finish, repeating it until the start box confirms. So radio delays and lost
+messages don't change the time: it's exact to about 1 ms.
+
+**Range:** the small antennas and the low radio power (`WIFI_POWER_8_5dBm`, which keeps
+these boards stable) give roughly 20–50 m in open space. Check on the field: the start box
+page says if the finish box is connected and whether its sensor is clear, which also
+helps you aim it. Bodies and the ground block radio, so put the boxes on tripods.
 
 ### The phone
 

@@ -111,8 +111,18 @@ button:disabled{opacity:.4}
 
   <div class="seg" id="modeSeg">
     <button data-mode="shot">Shot clock</button>
-    <button data-mode="gate">Start / finish gate</button>
+    <button data-mode="gate">Gate</button>
+    <button data-mode="start">Two boxes</button>
   </div>
+
+  <section class="card hidden" id="roleCard" style="margin:0 0 12px">
+    <h2>This box is the</h2>
+    <div class="seg" id="roleSeg" style="margin:0">
+      <button data-role="start">Start</button>
+      <button data-role="finish">Finish</button>
+    </div>
+    <div class="note" id="linkNote"></div>
+  </section>
 
   <section class="hero" id="hero">
     <div class="label" id="label">Connecting…</div>
@@ -122,7 +132,7 @@ button:disabled{opacity:.4}
   </section>
 
 
-  <section class="card">
+  <section class="card" id="durCard">
     <h2 id="durTitle">Seconds to score</h2>
     <div class="stepper">
       <button id="minus" aria-label="Less">−</button>
@@ -243,18 +253,26 @@ function apply(s) {
 }
 
 /* ---------------- drawing ---------------- */
-const gate = () => S && S.mode === 'gate';
+const gate = () => S && (S.mode === 'gate' || S.mode === 'start');   // this box keeps the times
+const fin = () => S && S.mode === 'finish';
+const two = () => S && (S.mode === 'start' || S.mode === 'finish');
+const wifiName = n => 'FootballTimer' + (n > 1 ? n : '');
 const fmt = ms => (ms / 1000).toFixed(2);
 const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
 function heroInfo() {
   if (!online && !S) return ['wait', 'Connecting…', 'Join the timer’s Wi-Fi (FootballTimer…)'];
+  if (fin()) return S.link.ok
+    ? ['ready', 'Finish gate', 'Connected to box ' + S.link.box + '. Watch the times on the start box: join “' + wifiName(S.link.box) + '”.']
+    : ['wait', 'Finish gate', 'Looking for the start box…'];
+  const st = S.mode === 'start';
   if (gate()) switch (S.st) {
     case 'idle':    return ['', 'Paused', 'Press the knob on the box to arm'];
-    case 'armed':   return S.ready ? ['ready', 'Ready', 'Pass the sensor to start']
+    case 'armed':   if (st && !S.link.ok) return ['wait', 'Waiting', 'Looking for the finish box…'];
+                    return S.ready ? ['ready', 'Ready', st ? 'Pass the start box to start' : 'Pass the sensor to start']
                                    : ['wait', 'Waiting', 'Clear the sensor…'];
-    case 'running': return ['run', S.run ? 'Go ' + S.run + '!' : 'Go!', 'Come back through the gate'];
+    case 'running': return ['run', S.run ? 'Go ' + S.run + '!' : 'Go!', st ? 'Run to the finish box' : 'Come back through the gate'];
     default: {
       const last = S.res[0] || { t: 0, n: '' };
       const p = last.n && S.lb.find(x => same(x.n, last.n));
@@ -287,9 +305,25 @@ function renderStatic() {
   const g = gate();
   $('startBtn').disabled = running;
   document.querySelectorAll('#modeSeg button').forEach(b => {
-    b.classList.toggle('on', b.dataset.mode === S.mode);
+    b.classList.toggle('on', b.dataset.mode === S.mode || (b.dataset.mode === 'start' && two()));
     b.disabled = running;
   });
+  document.querySelectorAll('#roleSeg button').forEach(b => {
+    b.classList.toggle('on', b.dataset.role === S.mode);
+    b.disabled = running;
+  });
+  $('roleCard').classList.toggle('hidden', !two());
+  if (two()) {
+    const L = S.link;
+    $('linkNote').textContent = S.mode === 'start'
+      ? (L.ok ? '✅ Finish box ' + L.box + ' connected. Its sensor: ' + (L.sensor ? 'blocked' : 'clear') + '.'
+              : '⏳ Looking for the finish box… Set the other box to Finish and keep it within about 30 m.')
+      : (L.ok ? '✅ Connected to start box ' + L.box + '.'
+              : '⏳ Looking for the start box… Set the other box to Start.');
+  }
+  const f = fin();
+  ['durCard', 'startBtn'].forEach(id => $(id).classList.toggle('hidden', f));
+  $('big').classList.toggle('hidden', f);
 
   const v = g ? S.set.gmin : S.set.dur;
   $('durTitle').textContent = g ? 'Minimum time before finish' : 'Seconds to score';
@@ -299,13 +333,13 @@ function renderStatic() {
   $('lockNote').textContent = running ? 'Locked while the clock runs.'
     : g ? 'The gate ignores the sensor this long after the start, so the player can pass through. Also on the knob (1–' + S.max + ' s).'
         : 'You can also turn the knob on the box (1–' + S.max + ' s).';
-  $('bar').classList.toggle('hidden', g);
   $('big').classList.toggle('gate', g);
-  $('ticksRow').classList.toggle('hidden', g);
+  $('ticksRow').classList.toggle('hidden', g || f);
 
   $('resultsCard').classList.toggle('hidden', !g);
   $('boardCard').classList.toggle('hidden', !g);
   $('runnerCard').classList.toggle('hidden', !g);
+  $('bar').classList.toggle('hidden', g || f);
   if (g) {
     const valid = S.res.filter(r => !r.x).length;
     setHtml('results', S.res.map(r => {
@@ -417,7 +451,14 @@ document.addEventListener('click', e => {
 $('minus').onclick = () => S && (gate() ? setting('gmin', S.set.gmin - 1) : setting('dur', S.set.dur - 1));
 $('plus').onclick  = () => S && (gate() ? setting('gmin', S.set.gmin + 1) : setting('dur', S.set.dur + 1));
 document.querySelectorAll('#modeSeg button').forEach(b => {
-  b.onclick = () => { if (!b.disabled) setting('mode', b.dataset.mode); };
+  b.onclick = () => {
+    if (b.disabled || !S) return;
+    if (b.dataset.mode === 'start' && two()) return;   // already in two-box mode (start or finish)
+    setting('mode', b.dataset.mode);
+  };
+});
+document.querySelectorAll('#roleSeg button').forEach(b => {
+  b.onclick = () => { if (!b.disabled && S && S.mode !== b.dataset.role) setting('mode', b.dataset.role); };
 });
 $('optTicks').onchange = e => setting('ticks', e.target.checked ? 1 : 0);
 $('optBuzz').onchange  = e => setting('buzz',  e.target.checked ? 1 : 0);
