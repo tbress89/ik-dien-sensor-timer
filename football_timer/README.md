@@ -158,13 +158,13 @@ The box remembers the mode, also after you turn it off.
 | `-` | Waiting: something is in front of the sensor. Clear it for 1 second. |
 | `4, 3, 2, 1` | Counting down. |
 | `0` blinking | Time's up. |
-| `P` | Paused. The sensor does nothing. |
+| `P` | Standby. The sensor does nothing. |
 | digit blinking fast | You're turning the knob to set the seconds. |
 
 | Knob | Does |
 |---|---|
 | Turn | Set the seconds (1–9). Saved 2 seconds after you stop turning. |
-| Press | Pause ↔ arm |
+| Press | Standby ↔ ready |
 | Hold 1 s | Start the timer by hand (handy for testing) |
 
 After time runs out, the box is ready again by itself after 2.5 seconds, as soon as nothing is in front of the sensor.
@@ -179,12 +179,12 @@ After time runs out, the box is ready again by itself after 2.5 seconds, as soon
 | `-` | Waiting: something is in front of the sensor. Clear it for 1 second. |
 | `1, 2, 3 …` | Running: the seconds count up (after 9 it goes on with 0, 1, 2 …). |
 | `1`, `2`, pause … | Finished: the time in whole seconds, one digit after the other (here 12 s). The exact time is on the phone. |
-| `P` | Paused. |
+| `P` | Standby. |
 
 | Knob | Does |
 |---|---|
 | Turn | Set the **minimum time** (1–9 s, default 3). For that long after the start, the sensor is ignored, so the player passing through doesn't stop the clock right away. Set it shorter than the fastest possible run. |
-| Press | Pause ↔ arm |
+| Press | Standby ↔ ready |
 | Hold 1 s | Start the clock by hand |
 
 The clock stops when the player breaks the beam again after the minimum time. It also only
@@ -258,6 +258,18 @@ messages don't change the time: it's exact to about 1 ms.
 these boards stable) give roughly 20–50 m in open space. Check on the field: the start box
 page says if the finish box is connected and whether its sensor is clear, which also
 helps you aim it. Bodies and the ground block radio, so put the boxes on tripods.
+
+### Standby
+
+Tap **Standby** on the phone (just below the big clock) to keep the box on without
+starting runs: the sensor is ignored and the display shows `P`. Tap **Wake up** to get
+ready again. Standby during a run stops the run without saving it. A short press on the
+knob does the same as the button.
+
+In **two-box mode**, standby on the start box puts the finish box in standby too: it
+shows `P` and sends no finishes. Wake up the start box and both are ready again.
+
+Standby isn't saved: after a restart the box is ready again.
 
 ### The phone
 

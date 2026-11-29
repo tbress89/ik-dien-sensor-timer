@@ -42,6 +42,8 @@ h1{font-size:18px;margin:0;white-space:nowrap}
 .bar>div{height:100%;background:#fff;width:100%}
 
 .wide{display:block;width:100%;margin-top:14px}
+#standbyBtn{font-size:18px}
+#standbyBtn.wake{background:var(--ready);color:#fff;border-color:var(--ready)}
 button{font:inherit;border:0;border-radius:14px;padding:16px 12px;font-weight:700;cursor:pointer;
   background:var(--card);color:var(--text);border:1px solid var(--line)}
 button:active{transform:scale(.98)}
@@ -130,6 +132,8 @@ button:disabled{opacity:.4}
     <div class="big" id="big">–</div>
     <div class="bar" id="bar"><div id="barFill"></div></div>
   </section>
+
+  <button id="standbyBtn" class="wide">Standby</button>
 
 
   <section class="card" id="durCard">
@@ -263,12 +267,15 @@ const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
 function heroInfo() {
   if (!online && !S) return ['wait', 'Connecting…', 'Join the timer’s Wi-Fi (FootballTimer…)'];
+  if (fin() && S.link.ok && S.link.standby) return ['', 'Standby', 'The start box is in standby. Wake it up from the phone on the start box.'];
   if (fin()) return S.link.ok
     ? ['ready', 'Finish gate', 'Connected to box ' + S.link.box + '. Watch the times on the start box: join “' + wifiName(S.link.box) + '”.']
     : ['wait', 'Finish gate', 'Looking for the start box…'];
   const st = S.mode === 'start';
+  const standby = ['', 'Standby', st ? 'Both boxes ignore their sensors. Tap Wake up to get ready.'
+                                     : 'The sensor is ignored. Tap Wake up to get ready.'];
   if (gate()) switch (S.st) {
-    case 'idle':    return ['', 'Paused', 'Press the knob on the box to arm'];
+    case 'idle':    return standby;
     case 'armed':   if (st && !S.link.ok) return ['wait', 'Waiting', 'Looking for the finish box…'];
                     return S.ready ? ['ready', 'Ready', st ? 'Pass the start box to start' : 'Pass the sensor to start']
                                    : ['wait', 'Waiting', 'Clear the sensor…'];
@@ -284,7 +291,7 @@ function heroInfo() {
     }
   }
   switch (S.st) {
-    case 'idle':    return ['', 'Paused', 'Press the knob on the box to arm'];
+    case 'idle':    return standby;
     case 'armed':   return S.ready ? ['ready', 'Ready', 'Dribble past the sensor']
                                    : ['wait', 'Waiting', 'Clear the sensor…'];
     case 'running': return ['run', 'Go!', 'Score!'];
@@ -322,7 +329,10 @@ function renderStatic() {
               : '⏳ Looking for the start box… Set the other box to Start.');
   }
   const f = fin();
-  ['durCard', 'startBtn'].forEach(id => $(id).classList.toggle('hidden', f));
+  ['durCard', 'startBtn', 'standbyBtn'].forEach(id => $(id).classList.toggle('hidden', f));
+  const idle = S.st === 'idle';
+  $('standbyBtn').textContent = idle ? 'Wake up' : running ? 'Stop run and standby' : 'Standby';
+  $('standbyBtn').classList.toggle('wake', idle);
   $('big').classList.toggle('hidden', f);
 
   const v = g ? S.set.gmin : S.set.dur;
@@ -397,6 +407,8 @@ function frame() {
 // Only touch the list when it changed, so a tap on a button in it isn't lost to a redraw.
 const shown = {};
 function setHtml(id, html) { if (shown[id] !== html) { shown[id] = html; $(id).innerHTML = html; } }
+
+$('standbyBtn').onclick = () => { if (S) { audio(); cmd(S.st === 'idle' ? 'arm' : 'pause'); } };
 
 $('clearBtn').onclick = () => {
   if (confirm('Delete all runs and the leaderboard? This can\'t be undone.')) cmd('clear');

@@ -14,7 +14,7 @@
     - 1-digit 7-segment display: countdown (shot clock) / seconds counting up and
       the final time digit by digit (gate)
     - Rotary encoder: turn = shot clock seconds (1-9) or gate minimum time (1-9),
-      press = pause / arm, hold 1 s = start by hand (for testing)
+      press = standby / ready, hold 1 s = start by hand (for testing)
   On the phone (optional):
     - Connect to Wi-Fi "FootballTimer", open http://192.168.4.1
     - Mode, live clock, settings, results, sound
@@ -100,7 +100,7 @@ enum Mode : uint8_t { MODE_SHOT, MODE_GATE, MODE_START, MODE_FINISH };
 enum MsgType : uint8_t { MSG_PING = 1, MSG_PONG, MSG_FIN, MSG_ACK };
 struct __attribute__((packed)) LinkMsg {
   uint32_t magic;
-  uint8_t type, box, flags;   // flags bit 0 = finish box sensor blocked
+  uint8_t type, box, flags;   // flags bit 0 = finish box sensor blocked, bit 1 = start box in standby
   uint16_t seq;
   int64_t t1, t2, t3;
 };
@@ -150,6 +150,7 @@ bool havePeer = false;
 uint32_t lastHeardAt = 0;
 uint8_t peerBox = 0;
 bool peerSensor = false;           // start box: is the finish box's sensor blocked?
+bool peerStandby = false;          // finish box: the start box is in standby, so we are too
 // start box: clock sync with the finish box
 struct SyncSample { int64_t rtt, offset; };
 SyncSample syncs[8];
@@ -453,6 +454,7 @@ void resetLink() {
   nSync = 0;
   finPending = false;
   finReady = false;
+  peerStandby = false;
 }
 
 void remoteFinish(int64_t tUs) {   // start box: finish moment, already on our clock
@@ -494,6 +496,7 @@ void handleLink(uint32_t now) {
       if (m.type == MSG_PING && acceptPeer(it.mac)) {
         lastHeardAt = now;
         peerBox = m.box;
+        peerStandby = m.flags & 2;
         sendMsg(peerMac, MSG_PONG, m.seq, m.t1, it.at, esp_timer_get_time(), sensorRaw ? 1 : 0);
       } else if (m.type == MSG_ACK && havePeer && memcmp(it.mac, peerMac, 6) == 0 && finPending && m.seq == finSeq) {
         finPending = false;
@@ -505,7 +508,7 @@ void handleLink(uint32_t now) {
 
   if (cfg.mode == MODE_START && now - lastPingAt >= PING_EVERY_MS) {
     lastPingAt = now;
-    sendMsg(BCAST, MSG_PING, pingSeq++, esp_timer_get_time(), 0, 0, 0);
+    sendMsg(BCAST, MSG_PING, pingSeq++, esp_timer_get_time(), 0, 0, state == ST_IDLE ? 2 : 0);
   }
 }
 
@@ -514,7 +517,8 @@ void updateFinish(uint32_t now) {
   readSensor(now);
   bool detected = sensorRaw && (now - detectStart >= TRIGGER_STABLE_MS);
   uint32_t clearFor = sensorRaw ? 0 : now - clearStart;
-  if (!finReady && !sensorRaw && clearFor >= FINISH_REARM_MS) finReady = true;
+  if (peerStandby && linkOk()) finReady = false;   // start box in standby: don't send finishes
+  else if (!finReady && !sensorRaw && clearFor >= FINISH_REARM_MS) finReady = true;
   if (finReady && detected && linkOk()) {
     finReady = false;
     finSeq++;
@@ -656,6 +660,7 @@ void updateDisplay() {
     // finish box: "F" just after a finish, "0" ready, "-" sensor blocked, blinking "-" = no start box
     if (finAckAt && now - finAckAt < 2000) segs = SEG_F;
     else if (!linkOk()) segs = blinkSlow ? SEG_DASH : SEG_BLANK;
+    else if (peerStandby) segs = SEG_P;
     else segs = finReady ? DIGITS[0] : SEG_DASH;
     showSegments(segs);
     digitalWrite(PIN_LED, linkOk() ? LOW : HIGH);
@@ -861,6 +866,7 @@ String stateJson() {
   j += ",\"link\":{\"ok\":"; j += linkOk() ? "true" : "false";
   j += ",\"box\":"; j += peerBox;
   j += ",\"sensor\":"; j += peerSensor ? "true" : "false";
+  j += ",\"standby\":"; j += peerStandby ? "true" : "false";
   j += ",\"rtt\":"; j += (int32_t)linkRtt;
   j += "}";
   j += ",\"dur\":";     j += durMs;
