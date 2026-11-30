@@ -29,6 +29,9 @@ void pinMode(int pin, int mode);
 inline int digitalPinToInterrupt(int pin) { return pin; }
 void attachInterrupt(int pin, void (*isr)(), int mode);
 inline void noInterrupts() {}
+#define ADC_11db 3
+inline void analogSetPinAttenuation(int, int) {}
+uint32_t analogReadMilliVolts(int pin);   // the test sets the voltage with fakeSetMilliVolts
 inline void interrupts() {}
 
 class String {

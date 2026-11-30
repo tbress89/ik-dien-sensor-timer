@@ -11,6 +11,19 @@
 
 const char* const AP_PASS = "goal12345";   // at least 8 characters
 
+// ---- what's in this box ----
+// HAS_BATTERY 1: runs on an 18650 cell with a TP4056 charger and a 5 V booster
+//                (see BATTERY.md); the box measures the cell on GPIO 0 and shows it on the phone.
+//             0: runs on a USB power bank (can't be measured).
+// HAS_DISPLAY 1: the 7-segment display is fitted. 0: not fitted; the onboard LED shows the state.
+// Build with e.g.  --build-property "compiler.cpp.extra_flags=-DBOX_NUMBER=2 -DHAS_BATTERY=1 -DHAS_DISPLAY=0"
+#ifndef HAS_BATTERY
+#define HAS_BATTERY 0
+#endif
+#ifndef HAS_DISPLAY
+#define HAS_DISPLAY 1
+#endif
+
 // ---- pins (ESP32-C3 SuperMini) ----
 const int PIN_SENSOR  = 3;               // E18-D80NK black wire (via divider)
 const int PIN_BUZZER  = 4;               // buzzer module signal pin
@@ -18,9 +31,16 @@ const int PIN_LED     = 8;               // onboard blue LED (active LOW)
 const int PIN_ENC_CLK = 10;              // encoder CLK
 const int PIN_ENC_DT  = 2;               // encoder DT
 const int PIN_ENC_SW  = 9;               // encoder SW (shared with the BOOT button)
+const int PIN_BATTERY = 0;               // cell voltage via 100k / 100k divider (battery boxes only)
 
-// 7-segment display, common anode: segment a, b, c, d, e, f, g
-const int PIN_SEG[7] = {0, 1, 5, 6, 7, 20, 21};
+// 7-segment display, common anode: segment a, b, c, d, e, f, g.
+// Every pin that can measure a voltage (GPIO 0-4) is in use, so on a battery box the cell
+// takes GPIO 0 and segment a moves to GPIO 8, the onboard LED (which then follows segment a).
+const int PIN_SEG[7] = {HAS_BATTERY ? 8 : 0, 1, 5, 6, 7, 20, 21};
+
+// ---- battery (HAS_BATTERY boxes) ----
+const float    BATTERY_DIVIDER   = 2.0;  // (100k + 100k) / 100k: the pin sees half the cell voltage
+const uint8_t  BATTERY_LOW_PCT   = 15;   // the phone warns below this
 
 // Otronic "Active Buzzer Module" beeps on HIGH  -> true
 // TinyTronics "Active Buzzer Module 5V" beeps on LOW -> false

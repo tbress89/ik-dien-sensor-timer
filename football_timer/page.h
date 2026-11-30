@@ -100,6 +100,17 @@ h1 img{height:36px;width:auto;flex:none}
 .pill{display:flex;align-items:center;gap:6px;font-size:13px;color:#fff;white-space:nowrap;
   background:rgba(255,255,255,.14);border-radius:99px;padding:4px 10px}
 .pill .dot.on{background:#4ade80}
+/* battery pill: a small battery drawn in CSS, filled to the charge */
+.batt{position:relative;width:20px;height:10px;border:1.5px solid currentColor;border-radius:3px;flex:none}
+.batt::after{content:"";position:absolute;right:-4px;top:2px;width:2px;height:3px;background:currentColor;border-radius:0 1px 1px 0}
+.batt i{position:absolute;left:1px;top:1px;bottom:1px;border-radius:1px;background:#4ade80}
+.pill.low{background:var(--bad)}
+.pills{gap:4px}
+.pill.conn{padding:4px 7px}
+h1{min-width:0}
+h1 span{overflow:hidden;text-overflow:ellipsis}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.pill.low .batt i{background:#fff}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--muted)}
 .dot.on{background:var(--go)} .dot.off{background:var(--bad)} .dot.hit{background:var(--wait)}
 
@@ -195,7 +206,8 @@ button:disabled{opacity:.4}
     <h1><img src="/logo.png" alt=""><span id="title">Football Timer</span></h1>
     <div class="pills">
       <div class="pill"><span class="dot" id="sensorDot"></span><span id="sensorTxt">Sensor</span></div>
-      <div class="pill"><span class="dot" id="connDot"></span><span id="connTxt">…</span></div>
+      <div class="pill hidden" id="batPill" title="Battery"><span class="batt"><i id="batFill"></i></span><span id="batTxt"></span></div>
+      <div class="pill conn"><span class="dot" id="connDot"></span><span class="sr" id="connTxt">…</span></div>
     </div>
 </div></header>
 <div class="offline hidden" id="offline" role="alert"><div class="in"><span class="spin"></span>
@@ -293,6 +305,7 @@ button:disabled{opacity:.4}
         <div><dt>Slowest loop</dt><dd><span id="dvGap">–</span><small id="dvGapWhy"></small></dd></div>
         <div><dt>Loops over 50 ms</dt><dd id="dvSlow">–</dd></div>
         <div><dt>Short passes caught</dt><dd id="dvCaught">–</dd></div>
+        <div class="hidden" id="dvBatRow"><dt>Battery</dt><dd id="dvBat">–</dd></div>
       </dl>
       <div class="note">The box looks at the sensor between other jobs. These show how long the longest job kept
         it away. Reset them before a training to measure just that training.</div>
@@ -459,7 +472,8 @@ function renderStatic() {
     document.querySelector('meta[name="apple-mobile-web-app-title"]').content = 'Timer' + (S.box > 1 ? ' ' + S.box : '');
   }
   const modeName = { shot: 'Shot clock', gate: 'Gate', start: 'Two boxes · start', finish: 'Two boxes · finish' }[S.mode] || '';
-  $('unlockInfo').textContent = 'Ready · ' + modeName + (S.mode === 'finish' ? '' : ' · ' + S.runs + (S.runs === 1 ? ' run' : ' runs') + ' saved');
+  $('unlockInfo').textContent = 'Ready · ' + modeName + (S.mode === 'finish' ? '' : ' · ' + S.runs + (S.runs === 1 ? ' run' : ' runs') + ' saved') +
+                                (S.bat >= 0 ? ' · battery ' + S.bat + '%' : '');
   const [cls, label, sub] = heroInfo();
   $('hero').className = 'hero ' + cls;
   $('label').textContent = label;
@@ -569,6 +583,7 @@ function renderStatic() {
   $('dvGapWhy').textContent = S.gap ? gapCause(S.gapwhy) + ' · ' + ago(S.gapat) : '';
   $('dvSlow').textContent = S.slow;
   $('dvCaught').textContent = S.caught;
+  renderBattery();
   $('sensorDot').className = 'dot ' + (S.sensor ? 'hit' : 'on');
   $('sensorTxt').textContent = S.sensor ? 'Blocked' : 'Clear';
 }
@@ -606,6 +621,23 @@ $('standbyBtn').onclick = () => { if (S) { audio(); cmd(S.st === 'idle' ? 'arm' 
 
 /* ---------------- device diagnostics ---------------- */
 // What the box was doing during its slowest loop, in words.
+// Battery boxes (18650 cell): charge in the header and on the Device card, a warning when low.
+const BAT_LOW = 15;
+let batWarned = false;
+function renderBattery() {
+  const has = S.bat >= 0 && S.batmv > 0;
+  $('batPill').classList.toggle('hidden', !has);
+  $('dvBatRow').classList.toggle('hidden', !has);
+  if (!has) return;
+  const low = S.bat < BAT_LOW;
+  $('batTxt').textContent = S.bat + '%';
+  $('batFill').style.width = Math.max(1, Math.round(S.bat / 100 * 15)) + 'px';
+  $('batPill').classList.toggle('low', low);
+  $('dvBat').textContent = S.bat + ' % · ' + (S.batmv / 1000).toFixed(2) + ' V';
+  if (low && !batWarned) toast('Battery low (' + S.bat + '%). Charge the box after this training.');
+  batWarned = low;
+}
+
 function gapCause(w) {
   if (!w) return 'cause unknown';
   if (w.startsWith('web:')) {
@@ -618,7 +650,7 @@ function gapCause(w) {
     return 'redirecting a phone to the timer';
   }
   return { save: 'saving runs to flash', link: 'talking to the other box', logic: 'timer logic',
-           display: 'display and buzzer', dns: 'Wi-Fi name lookup', wifi: 'Wi-Fi system (not the timer)' }[w] || w;
+           display: 'display and buzzer', battery: 'measuring the battery', dns: 'Wi-Fi name lookup', wifi: 'Wi-Fi system (not the timer)' }[w] || w;
 }
 function ago(s) {
   if (S.up - s < 60) return 'just now';

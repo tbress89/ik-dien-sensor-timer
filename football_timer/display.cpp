@@ -21,8 +21,12 @@ static const uint8_t SEG_G     = 0x3D;   // G (shot clock: goal)
 
 static uint8_t shownSegs = 0xFF;
 
+// On a battery box with a display, GPIO 8 drives segment a, so the LED can't show the state.
+static const bool LED_FREE = !(HAS_BATTERY && HAS_DISPLAY);
+static void setLed(bool on) { if (LED_FREE) digitalWrite(PIN_LED, on ? LOW : HIGH); }   // active LOW
+
 static void showSegments(uint8_t segs) {
-  if (segs == shownSegs) return;
+  if (!HAS_DISPLAY || segs == shownSegs) return;
   shownSegs = segs;
   for (int i = 0; i < 7; i++) {
     // common anode: LOW = segment on
@@ -31,12 +35,13 @@ static void showSegments(uint8_t segs) {
 }
 
 void displayBegin() {
-  pinMode(PIN_LED, OUTPUT);
-  for (int i = 0; i < 7; i++) pinMode(PIN_SEG[i], OUTPUT);
-  digitalWrite(PIN_LED, HIGH);
+  if (LED_FREE) pinMode(PIN_LED, OUTPUT);
+  if (HAS_DISPLAY) for (int i = 0; i < 7; i++) pinMode(PIN_SEG[i], OUTPUT);
+  setLed(false);
 }
 
 void displaySelfTest() {
+  if (!HAS_DISPLAY) return;
   for (int i = 0; i < 7; i++) {
     showSegments(1 << i);
     delay(150);
@@ -59,7 +64,7 @@ void updateDisplay() {
     else if (peerStandby) segs = SEG_P;
     else segs = finReady ? DIGITS[0] : SEG_DASH;
     showSegments(segs);
-    digitalWrite(PIN_LED, linkOk() ? LOW : HIGH);
+    setLed(linkOk());
     return;
   }
 
@@ -111,5 +116,5 @@ void updateDisplay() {
 
   // onboard LED: solid while running, slow blink when ready
   bool led = state == ST_RUNNING || (state == ST_ARMED && ready && blinkSlow);
-  digitalWrite(PIN_LED, led ? LOW : HIGH);
+  setLed(led);
 }

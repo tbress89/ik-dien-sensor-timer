@@ -1,5 +1,9 @@
 // Football Shot Timer — 3D-printable case
 // ------------------------------------------------------------------
+// Two power options (set `power` below):
+//   "18650"      a loose 18650 cell + TP4056 USB-C charger + 5 V booster (see ../football_timer/BATTERY.md).
+//                Smaller box, a charging hole in the back wall, and the on/off switch is cut open.
+//   "powerbank"  a USB power bank inside, as the first boxes.
 // Three parts:
 //   box   the bottom shell: sensor hole, clip pockets, tripod nut pocket
 //   lid   display window (knock-out), knob hole, buzzer holes, snap clips (no screws)
@@ -16,12 +20,22 @@
 
 part = "assembly";
 
+/* ================= power ============================================ */
+power = "18650";               // "18650" or "powerbank"
+
 /* ================= what goes inside — MEASURE YOURS ================= */
-powerbank   = [100, 64, 15];   // length, width, height
 breadboard  = [80, 50, 40];    // length, width, height incl. the tallest thing on it (ESP32, wires)
 sensor_zone = 40;              // free space behind the front wall (sensor back end + cable)
+// power bank version
+powerbank   = [100, 64, 15];   // length, width, height
 cable_zone  = 50;              // free space behind the power bank: USB plug + cable bend
-inner_h     = 75;              // inside height of the box
+// 18650 version: the cell, charger and booster lie on the floor; the breadboard sits above them
+cell_holder = [78, 21, 19];    // 1 x 18650 holder with the cell in it
+charger     = [28, 17.5, 6];   // TP4056 USB-C module, incl. the USB-C socket
+booster     = [37, 17.5, 7];   // MT3608 boost module, incl. its trimmer
+usbc_hole   = [13, 7.5];       // charging hole in the back wall (wide enough for the plug's sleeve)
+usbc_z      = 3.3;             // centre of the USB-C socket above the charger's underside
+inner_h     = power == "18650" ? 80 : 75;   // inside height of the box
 
 /* ================= sensor (E18-D80NK, M18 thread) =================== */
 sensor_hole = 18.6;
@@ -30,13 +44,13 @@ sensor_z    = 45;              // sensor centre above the ground
 /* ================= lid layout ======================================= */
 display_body   = [12.7, 19.1]; // 0.56" single digit, outside size
 display_window = [10.6, 17.0]; // visible opening in the lid
-display_x      = 85;           // centre, measured from the front (sensor) face
+display_x      = power == "18650" ? 70 : 85;   // centre, measured from the front (sensor) face
 display        = "knockout";   // "knockout": window sealed, outlined by a groove from below,
                                //             cut it out with a hobby knife when you fit the display
                                // "open":     window cut through already
 display_skin   = 0.4;          // what's left of the lid in the knock-out groove
 encoder_hole   = 7.5;          // knob shaft / bushing
-encoder_x      = 122;
+encoder_x      = power == "18650" ? 106 : 122;
 buzzer_x       = 32;
 
 /* ================= shell ============================================ */
@@ -72,10 +86,10 @@ tripod_block  = 5;             // block height above the floor = how far the pow
 //               the inside. Cut along the outline with a hobby knife when you add the switch.
 //   "open"      the hole is cut through already
 //   "none"      nothing
-switch       = "knockout";
+switch       = power == "18650" ? "open" : "knockout";   // a battery box needs its switch
 switch_cut   = [19.2, 13.2];   // hole, horizontal × vertical
 switch_x     = 24;             // centre, measured from the front (sensor) face
-switch_z     = 45;             // centre above the ground
+switch_z     = power == "18650" ? 22 : 45;   // centre above the ground (the 18650 box is narrower: below the sensor)
 switch_panel = 2;              // wall thickness around the switch (its clips need a thin panel)
 switch_skin  = 0.6;            // what's left of the wall in the knock-out groove
 
@@ -93,14 +107,25 @@ rail_clear = 0.3;              // play in the slot
 
 $fn = 64;
 
-rib   = 2;                                         // stop that keeps the power bank out of the sensor zone
-inner = [sensor_zone + rib + powerbank.x + 2 + rib + cable_zone, powerbank.y + 7];  // +2: 1 mm gap at each end of the power bank
+bat   = power == "18650";
+rib   = 2;                                         // stop that keeps the power parts out of the sensor zone
+bay_len = max(cell_holder.x, charger.x + 2 + booster.x, breadboard.x);   // 18650: length of the power bay
+inner = bat ? [sensor_zone + rib + 1 + bay_len + 1, breadboard.y + 4]
+            : [sensor_zone + rib + powerbank.x + 2 + rib + cable_zone, powerbank.y + 7];  // +2: 1 mm gap at each end of the power bank
 outer = [inner.x + 2 * wall, inner.y + 2 * wall];
 box_h = floor_t + inner_h;
-pb_lift = tripod_mount ? tripod_block : 0;          // power bank sits this much above the floor
-pb_x0   = wall + sensor_zone + rib + 1;             // power bank's front end
+pb_lift = tripod_mount ? tripod_block : 0;          // power bank / power parts sit this much above the floor
+pb_x0   = wall + sensor_zone + rib + 1;             // front end of the power bank / power bay
 pb_y0   = wall + (inner.y - powerbank.y) / 2;
-mount   = [outer.x / 2, outer.y / 2];               // tripod screw: middle of the box
+// 18650 layout: the cell along one long side, charger + booster along the other,
+// the charger against the back wall so its USB-C socket lines up with the charging hole.
+cell_y0    = wall + 5;
+mod_y0     = wall + inner.y - 5 - charger.y;
+charger_x0 = wall + inner.x - charger.x - 0.2;
+booster_x0 = charger_x0 - 2 - booster.x;
+deck_z     = floor_t + pb_lift + cell_holder.z + 1; // underside of the breadboard (on posts)
+// tripod screw: middle of the box; on the 18650 box under the cell holder (the heaviest part)
+mount   = bat ? [pb_x0 + cell_holder.x / 2, cell_y0 + cell_holder.y / 2] : [outer.x / 2, outer.y / 2];
 
 module rrect(size, r, h) {
   linear_extrude(h) offset(r) offset(-r) square(size);
@@ -140,14 +165,27 @@ module box_body() {
           translate([-switch_cut.x / 2 + 0.8, -1, -switch_cut.y / 2 + 0.8]) cube([switch_cut.x - 1.6, wall + 2, switch_cut.y - 1.6]);
         }
     }
+    // charging hole in the back wall, in front of the charger's USB-C socket
+    if (bat) translate([outer.x - wall - 1, mod_y0 + charger.y / 2, floor_t + pb_lift + usbc_z])
+      rotate([0, 90, 0]) linear_extrude(wall + 2) offset(2.5) offset(-2.5) square([usbc_hole.y, usbc_hole.x], center = true);
     // pockets the clip hooks snap into (one in each long wall)
     for (side = [0, 1]) clip_side(side)
       translate([-(clip_w + 1) / 2, -1, box_h - clip_catch - 3.5]) cube([clip_w + 1, 1 + clip_hook + 0.4, 3.7]);
   }
-  // power bank stops: a rib at the front, two short posts at the back (the USB plug goes between them)
+  // stop at the front of the power parts
   translate([wall + sensor_zone, wall + 8, floor_t]) cube([rib, inner.y - 16, 6 + pb_lift]);
-  for (y = [wall, outer.y - wall - 8])
-    translate([pb_x0 + powerbank.x + 1, y, floor_t]) cube([rib, 8, 6 + pb_lift]);
+  if (bat) {
+    // posts the breadboard rests on, above the cell and the modules (wires pass between them)
+    for (x = [pb_x0, pb_x0 + bay_len / 2 - 2.5, pb_x0 + bay_len - 5], y = [wall + 2, wall + inner.y - 4.5])
+      translate([x, y, floor_t - 0.01]) cube([5, 2.5, deck_z - floor_t + 0.01]);
+    // supports under the charger and the booster, level with the cell holder
+    for (m = [[charger_x0, charger.x], [booster_x0, booster.x]], y = [mod_y0 + 1, mod_y0 + charger.y - 3])
+      translate([m[0], y, floor_t - 0.01]) cube([m[1], 2, pb_lift + 0.01]);
+  } else {
+    // two short posts behind the power bank (the USB plug goes between them)
+    for (y = [wall, outer.y - wall - 8])
+      translate([pb_x0 + powerbank.x + 1, y, floor_t]) cube([rib, 8, 6 + pb_lift]);
+  }
   if (tripod_mount) tripod_block();
   // dovetail rail for the sun roof, on the front face above the sensor
   translate([0, outer.y / 2, rail_z]) linear_extrude(box_h - rail_z) dovetail(0);
@@ -159,10 +197,12 @@ module dovetail(c) {
            [-rail.z - c, rail.y / 2 + c], [-rail.z - c, -rail.y / 2 - c]]);
 }
 
-module tripod_block() {   // nut block + two rails the power bank rests on (holes are cut in box())
+module tripod_block() {   // nut block + two rails the power bank / cell holder rests on (holes are cut in box())
   top = floor_t + tripod_block;
   translate([mount.x, mount.y, 0]) cylinder(d = tripod_nut_af / cos(30) + 6, h = top);
-  for (y = [pb_y0 + 10, pb_y0 + powerbank.y - 13])
+  if (bat) for (y = [cell_y0 + 1, cell_y0 + cell_holder.y - 4])
+    translate([pb_x0, y, 0]) cube([cell_holder.x, 3, top]);
+  else for (y = [pb_y0 + 10, pb_y0 + powerbank.y - 13])
     translate([pb_x0 - 1, y, 0]) cube([powerbank.x + 1, 3, top]);
 }
 
@@ -261,14 +301,22 @@ module roof() {
 module d_powerbank() {
   translate([pb_x0, pb_y0, floor_t + pb_lift]) cube(powerbank);
 }
+module d_cell()    { translate([pb_x0, cell_y0, floor_t + pb_lift]) cube(cell_holder); }
+module d_charger() { translate([charger_x0, mod_y0, floor_t + pb_lift]) cube(charger); }
+module d_booster() { translate([booster_x0, mod_y0, floor_t + pb_lift]) cube(booster); }
+module d_power() {   // whatever powers the box, plus the room its cables need
+  if (bat) { d_cell(); d_charger(); d_booster(); }
+  else { d_powerbank(); d_cable(); }
+}
 module d_nut() {   // 1/4"-20 nut + the tripod screw (6 mm long) coming up through the floor
   if (tripod_mount) translate([mount.x, mount.y, 0]) {
     translate([0, 0, floor_t + tripod_block - tripod_nut_h]) cylinder(d = 11.1 / cos(30), h = 5.6, $fn = 6);
     translate([0, 0, -0.01]) cylinder(d = 6.3, h = 6);
   }
 }
-module d_breadboard() {   // breadboard + ESP32 + wires, on top of the power bank
-  translate([pb_x0 + (powerbank.x - breadboard.x) / 2, wall + (inner.y - breadboard.y) / 2, floor_t + pb_lift + powerbank.z])
+module d_breadboard() {   // breadboard + ESP32 + wires, on top of the power bank / on the posts
+  if (bat) translate([pb_x0, wall + (inner.y - breadboard.y) / 2, deck_z]) cube(breadboard);
+  else translate([pb_x0 + (powerbank.x - breadboard.x) / 2, wall + (inner.y - breadboard.y) / 2, floor_t + pb_lift + powerbank.z])
     cube(breadboard);
 }
 module d_cable() {   // USB plug + cable bend behind the power bank
@@ -290,7 +338,7 @@ module d_switch() {   // KCD11 body + soldered terminals behind the panel (only 
 }
 
 module dummies() {
-  d_powerbank(); d_breadboard(); d_cable(); d_sensor(); d_display(); d_encoder(); d_buzzer(); d_nut(); d_switch();
+  d_power(); d_breadboard(); d_sensor(); d_display(); d_encoder(); d_buzzer(); d_nut(); d_switch();
 }
 module lid_in_place() { translate([0, 0, box_h]) lid(); }
 module roof_in_place() { roof(); }
@@ -312,11 +360,20 @@ else if (part == "open") {   // lid lifted off, to see inside
   color("#2f7de1") roof_in_place();
   color("#888888") dummies();
 }
+else if (part == "bay") {   // the power parts on the floor, breadboard and lid left out
+  color("#2f7de1") box();
+  color("#888888") { d_power(); d_sensor(); d_nut(); d_switch(); }
+}
 // collision checks: each of these must render EMPTY
 // (parts that rest on each other are moved 0.01 mm apart, so touching faces don't count)
 else if (part == "check_box")    intersection() { box(); union() {
                                    translate([0, 0, 0.01]) dummies();
                                    translate([0, 0, 0.01]) lid_in_place();
                                    translate([-0.01, 0, 0.01]) roof_in_place(); } }
-else if (part == "check_lid")    intersection() { lid_in_place(); union() { d_powerbank(); d_breadboard(); d_sensor(); d_cable(); } }
-else if (part == "check_inside") intersection() { union() { d_display(); d_encoder(); d_buzzer(); d_switch(); } union() { d_powerbank(); d_breadboard(); d_sensor(); d_cable(); } }
+else if (part == "check_lid")    intersection() { lid_in_place(); union() { d_power(); d_breadboard(); d_sensor(); } }
+else if (part == "check_inside") intersection() { union() { d_display(); d_encoder(); d_buzzer(); d_switch(); } union() { d_power(); d_breadboard(); d_sensor(); } }
+// 18650: the cell, charger and booster must not touch each other or the breadboard
+else if (part == "check_power")  if (bat) union() {
+                                   intersection() { d_cell(); union() { d_charger(); d_booster(); d_breadboard(); } }
+                                   intersection() { d_charger(); union() { d_booster(); d_breadboard(); } }
+                                   intersection() { d_booster(); d_breadboard(); } }

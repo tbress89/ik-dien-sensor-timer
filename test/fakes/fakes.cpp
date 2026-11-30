@@ -30,6 +30,9 @@ int digitalRead(int pin) { initPins(); return pinLevel[pin]; }
 void digitalWrite(int pin, int level) { initPins(); pinLevel[pin] = level; }
 void pinMode(int, int) { initPins(); }
 void attachInterrupt(int pin, void (*isr)(), int) { pinIsr[pin] = isr; }
+static uint32_t pinMv[32];
+uint32_t analogReadMilliVolts(int pin) { return pinMv[pin]; }
+void fakeSetMilliVolts(int pin, uint32_t mv) { pinMv[pin] = mv; }
 
 void fakeSetPin(int pin, int level) {
   initPins();

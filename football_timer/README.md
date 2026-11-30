@@ -27,7 +27,7 @@ Three modes, picked on the phone page:
 | **7× 220 Ω resistor** (display) | Otronic "10x weerstand 220 Ohm" |
 | 3× 10 kΩ resistor (sensor divider) | Otronic "10x weerstand 10K Ohm" |
 | Breadboard + jumper wires | Otronic |
-| USB power bank + USB-C cable | any store |
+| USB power bank + USB-C cable | any store (or an 18650 cell with charger, see [BATTERY.md](BATTERY.md)) |
 
 ---
 
@@ -37,6 +37,9 @@ Three modes, picked on the phone page:
 > Only the sensor gets 5 V, and its signal goes through the divider.
 
 ### Power
+
+These rows are for a box on a USB power bank. On a **battery box** (18650 cell), the booster's
+5 V output takes the place of the USB cable: see [BATTERY.md](BATTERY.md).
 
 | From | To |
 |---|---|
@@ -182,6 +185,9 @@ Pins, parts and timings are all in [`config.h`](config.h).
 | `ENCODER_REVERSE` | Turning right makes the number go down? Set `true`. |
 | `BOX_NUMBER` | Building more than one box? Give each its own number before you upload: box 1 makes the Wi-Fi **FootballTimer**, box 2 **FootballTimer2**, box 3 **FootballTimer3** … The phone page shows the number in its title. |
 | `AP_PASS` | The Wi-Fi password (the same for every box). |
+| `HAS_BATTERY` | `1` for a box with an 18650 cell ([BATTERY.md](BATTERY.md)): the phone shows its charge. `0` (default) for a power bank. |
+| `HAS_DISPLAY` | `0` when no 7-segment display is fitted: the onboard LED shows the state and the start-up is 1.5 s faster. Default `1`. |
+| `BATTERY_DIVIDER` | Battery box shows a different voltage than your multimeter? Adjust this a little (2.0 = the resistors halve the voltage exactly). |
 
 With arduino-cli you can also set the number without editing the code:
 

@@ -33,6 +33,7 @@
     buzzer       beeps
     display      the 7-segment display and the LED
     web          the box's Wi-Fi and the phone page
+    battery      the 18650 cell's charge (battery boxes, see BATTERY.md)
     diag         restart count and loop timing for the Device card
     page.h       the phone page (run tools/make_page.py after editing it)
 */
@@ -48,6 +49,7 @@
 #include "display.h"
 #include "web.h"
 #include "diag.h"
+#include "battery.h"
 
 void setup() {
   Serial.begin(115200);
@@ -59,6 +61,7 @@ void setup() {
   loadSettings();
   countBoot();
   resultsBegin();
+  batteryBegin();
   displaySelfTest();
 
   knobAttach();
@@ -87,5 +90,7 @@ void loop() {
   t = millis();
   updateBuzzer();
   updateDisplay();                                     diagStep(t, "display");
+  t = millis();
+  updateBattery(millis());                             diagStep(t, "battery");
   webLoop();                                           // times itself ("dns", "web:/...")
 }

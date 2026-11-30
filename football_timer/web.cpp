@@ -15,6 +15,7 @@ static_assert(sizeof(PAGE) - 1 == PAGE_SRC_LEN,
 #include "buzzer.h"
 #include "link.h"
 #include "diag.h"
+#include "battery.h"
 
 static WebServer server(80);
 static DNSServer dnsServer;   // answers every name with the box's own address (captive portal)
@@ -65,6 +66,8 @@ static String stateJson() {
   j += ",\"gapat\":"; j += maxLoopAtS;
   j += ",\"slow\":"; j += slowLoops;
   j += ",\"caught\":"; j += pulsesCaught;
+  j += ",\"bat\":"; j += batteryPct;      // -1 = no battery to measure (power bank)
+  j += ",\"batmv\":"; j += batteryMv;
   static const char* const MODE_NAMES[] = {"shot", "gate", "start", "finish"};
   j += ",\"mode\":\""; j += MODE_NAMES[cfg.mode];
   j += "\",\"st\":\""; j += stateName(state);

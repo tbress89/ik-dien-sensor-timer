@@ -11,6 +11,7 @@
 #include "results.h"
 #include "link.h"
 #include "buzzer.h"
+#include "battery.h"
 
 // ---------------- a tiny test framework ----------------
 static int checks = 0, failures = 0;
@@ -488,6 +489,45 @@ TEST(two_boxes_ignore_a_finish_within_the_minimum_time) {
   loopOnce();
   CHECK_EQ(state, ST_RUNNING);
   CHECK_EQ(nRuns, 0);
+}
+
+// =====================================================================
+// Battery (18650 cell)
+// =====================================================================
+
+TEST(battery_percentage_follows_the_li_ion_curve) {
+  CHECK_EQ(batteryPercent(4250), 100);   // above full (just off the charger)
+  CHECK_EQ(batteryPercent(4200), 100);
+  CHECK_EQ(batteryPercent(3870), 50);
+  CHECK_EQ(batteryPercent(3730), 15);
+  CHECK_EQ(batteryPercent(3300), 0);
+  CHECK_EQ(batteryPercent(3000), 0);     // below empty: the charger's protection cuts off soon
+  CHECK_EQ(batteryPercent(3890), 55);    // between two points: in between
+  int prev = -1;
+  bool rising = true;
+  for (int mv = 3000; mv <= 4300; mv += 5) {
+    int p = batteryPercent(mv);
+    if (p < prev || p < 0 || p > 100) rising = false;
+    prev = p;
+  }
+  CHECK(rising);                         // more volts never means less charge
+}
+
+TEST(battery_is_measured_through_the_divider_and_smoothed) {
+  fakeSetMilliVolts(PIN_BATTERY, 1955);  // the pin sees half the cell: 3.91 V
+  batteryBegin();
+  CHECK_EQ(batteryMv, 3910);
+  CHECK_EQ(batteryPct, 60);
+  fakeSetMilliVolts(PIN_BATTERY, 1800);  // a sudden dip to 3.60 V (the radio sends) ...
+  wait(2000);
+  updateBattery(millis());
+  CHECK(batteryMv > 3800);               // ... only moves the number a little
+  wait(1000);
+  updateBattery(millis());               // and it measures only every 2 s
+  uint16_t mv = batteryMv;
+  wait(500);
+  updateBattery(millis());
+  CHECK_EQ(batteryMv, mv);
 }
 
 // ---------------------------------------------------------------------

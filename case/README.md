@@ -3,24 +3,56 @@
 A 3D-printable case for the shot timer. It's parametric: change a few numbers in
 [`case.scad`](case.scad) and export new STL files.
 
+## Two versions
+
+| | **18650 battery** (`power = "18650"`, default) | **Power bank** (`power = "powerbank"`) |
+|---|---|---|
+| Power | 18650 cell + TP4056 USB-C charger + 5 V booster ([BATTERY.md](../football_timer/BATTERY.md)) | a USB power bank |
+| Charge level on the phone | yes | no |
+| Outside size | **130 × 60 × 86 mm** | 202 × 77 × 81 mm |
+| Charging | USB-C hole in the back wall | take the power bank out |
+| On/off switch | hole cut open, below the sensor | sealed placeholder, next to the sensor |
+| STL files | [`stl/`](stl) | [`stl/powerbank/`](stl/powerbank) |
+| Pictures | below | [`preview/powerbank/`](preview/powerbank) |
+
 ![Assembled](preview/assembly.png)
 ![Opened, with grey dummy parts](preview/open.png)
-![Bottom: tripod thread in the middle](preview/bottom.png)
+![From above, without breadboard and lid: sensor and switch (left), cell (front), booster and charger (back)](preview/bay.png)
+![Back: the USB-C charging hole](preview/back.png)
+![Bottom: tripod thread under the cell](preview/bottom.png)
 
 ## Parts
 
 | File | What | Print orientation |
 |---|---|---|
-| [`stl/box.stl`](stl/box.stl) | Bottom shell: sensor hole, clip pockets, tripod nut pocket, switch placeholder, drain holes | as exported (opening up) |
+| [`stl/box.stl`](stl/box.stl) | Bottom shell: sensor hole, clip pockets, tripod nut pocket, switch hole, charging hole, posts for the breadboard, drain holes | as exported (opening up) |
 | [`stl/lid.stl`](stl/lid.stl) | Lid with 2 snap clips: display window (knock-out), knob hole, buzzer holes, "- SEC +" label | as exported (**top face down**, clips pointing up) |
 | [`stl/roof.stl`](stl/roof.stl) | Sun roof above the sensor, slides onto the rail on the front wall | as exported (**roof face down**) |
 
-**No supports needed** for any part.
+**No supports needed** for any part. The power bank version's files are in
+[`stl/powerbank/`](stl/powerbank) and print the same way.
 
-Outside size: **202 × 77 × 81 mm**.
-That needs a print bed of at least 210 mm (most printers have 220 mm or more).
+The power bank version needs a print bed of at least 210 mm; the battery version fits on any printer.
 
-## Before you print: measure your parts
+## The battery version inside
+
+Everything that powers the box lies on the floor, and the breadboard sits on six posts above it:
+
+- **Cell holder** along the front long side, on two rails and the tripod nut block. The tripod
+  thread is under the cell (the heaviest part), about 1 cm off the middle.
+- **Booster and charger** along the back long side, each on two low rails. The charger goes
+  against the back wall, so its USB-C socket lines up with the **charging hole**. The hole is
+  13 × 7.5 mm, wide enough for the sleeve of most USB-C plugs. A silicone USB-C dust plug keeps
+  rain out.
+- **Switch** in the front long wall below the sensor (centre 22 mm above the ground). The box is
+  narrower than the power bank version, so next to the sensor there's no room for the switch's
+  solder tabs. The hole is already open: a battery box needs its switch.
+- **Breadboard** on the six posts, 28 mm above the floor. Wires pass between the posts.
+- The lid is the same, with the display and knob closer together (the box is shorter).
+
+Measured parts different? Change `cell_holder`, `charger` and `booster` at the top of `case.scad`.
+
+## Before you print: measure your parts (power bank version)
 
 The box is sized around what goes inside. The defaults are measured from the prototype:
 
@@ -145,15 +177,19 @@ openscad -D 'part="lid"'  -o stl/lid.stl  case.scad
 openscad -D 'part="roof"' -o stl/roof.stl case.scad
 ```
 
+For the power bank version add `-D 'power="powerbank"'` and write to `stl/powerbank/`.
+
 ### Checking that everything fits
 
-After changing sizes, these three must each say **"Current top level object is empty"**
-(nothing overlaps):
+After changing sizes, these must each say **"Current top level object is empty"**
+(nothing overlaps). `check_power` is for the battery version (cell, charger, booster and
+breadboard apart):
 
 ```bash
 openscad -D 'part="check_box"'    -o /tmp/check.stl case.scad
 openscad -D 'part="check_lid"'    -o /tmp/check.stl case.scad
 openscad -D 'part="check_inside"' -o /tmp/check.stl case.scad
+openscad -D 'part="check_power"'  -o /tmp/check.stl case.scad
 ```
 
 The dummy parts use typical sizes (sensor, M18 nut, breadboard, encoder board, buzzer
