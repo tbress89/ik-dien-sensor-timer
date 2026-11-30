@@ -114,7 +114,7 @@ When the board starts, it lights **a, b, c, d, e, f, g one by one**, then all of
 2. *Settings → Additional boards manager URLs:*
    `https://espressif.github.io/arduino-esp32/package_esp32_index.json`
 3. *Tools → Board → Boards Manager* → install **esp32 by Espressif**.
-4. Open `football_timer/football_timer.ino` (keep the `.h` files in the same folder).
+4. Open `football_timer/football_timer.ino` (keep all the other files in the same folder: the Arduino IDE shows them as tabs).
 5. *Tools*:
    - Board: **ESP32C3 Dev Module**
    - USB CDC On Boot: **Enabled**
@@ -124,6 +124,23 @@ When the board starts, it lights **a, b, c, d, e, f, g one by one**, then all of
 **Upload doesn't start?** Unplug the board, hold the **BOOT** button, plug it in, release BOOT, then upload again.
 
 No extra libraries are needed.
+
+### How the code is organised
+
+One job per file; `football_timer.ino` only starts everything and runs the main loop.
+
+| File | What it does |
+|---|---|
+| `config.h` | pins, parts and timings: the things you might change |
+| `settings` | settings saved in flash (seconds, mode, sounds) |
+| `sensor` | the sensor and its interrupt: exactly when the beam broke |
+| `timer` | shot clock and gate: ready, start, finish |
+| `results` | runs, leaderboard, saving them in flash |
+| `link` | two boxes: the radio link and clock sync |
+| `knob`, `buzzer`, `display` | the parts on the box |
+| `web` | the box's Wi-Fi and the phone page |
+| `diag` | restart count and loop timing for the Device card |
+| `page.h` | the phone page |
 
 ### Changed the phone page?
 
@@ -138,7 +155,9 @@ python3 tools/make_page.py
 If you forget, the upload stops with *page.h changed: run python3 tools/make_page.py*.
 (It checks the length of the page, so an edit that keeps the exact same length slips through.)
 
-### Settings at the top of the code
+### Settings in `config.h`
+
+Pins, parts and timings are all in [`config.h`](config.h).
 
 | Setting | When to change it |
 |---|---|
