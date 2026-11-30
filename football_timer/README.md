@@ -303,6 +303,7 @@ Several phones can be connected at the same time.
 |---|---|
 | Display shows `-` all the time | The sensor always "sees" something: aim it away from the ground and turn its small screw (sensitivity) back. In the sun, put a short tube over it. On the phone, the pill at the top says *Clear* / *Blocked*. |
 | Timer starts by itself | Same as above, or a loose wire on GPIO 3. |
+| A player runs past but nothing happens | The sensor sees by reflected infrared light, so its range is much shorter for dark clothes and socks than for the white paper it's rated on (80 cm). Turn its small screw up a bit, aim it at knee height, and let players pass within about 50 cm. Low winter sun shining straight into the sensor can blind it: set the box up with the sun behind or beside it. Also check the box was ready: after each run it shows the result for a few seconds, then waits until the sensor has been clear for 1 s. In gate mode it also ignores a finish during the *Minimum time before finish*. The bottom line on the phone page shows *short passes caught*: passes so quick that only the interrupt saw them. |
 | Segments light up wrong | Check the display pinout (see above). |
 | Phone loses the Wi-Fi | Stay closer (the SuperMini has a small antenna), or check that the phone didn't switch back to your home Wi-Fi. |
 | Power bank switches off by itself | Some power banks do this at low current. Try another one. |

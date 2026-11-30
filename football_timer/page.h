@@ -386,7 +386,8 @@ function renderStatic() {
 
   const up = S.up < 3600 ? Math.floor(S.up / 60) + ' min' : Math.floor(S.up / 3600) + ' h ' + Math.floor(S.up % 3600 / 60) + ' min';
   $('diag').textContent = 'Box on for ' + up + ' · started ' + S.boots + '× · last start: ' + S.why +
-                          ' · phones connected: ' + S.clients;
+                          ' · phones connected: ' + S.clients +
+                          ' · slowest loop: ' + S.gap + ' ms · short passes caught: ' + S.caught;
   $('sensorDot').className = 'dot ' + (S.sensor ? 'hit' : 'on');
   $('sensorTxt').textContent = S.sensor ? 'Blocked' : 'Clear';
 }
