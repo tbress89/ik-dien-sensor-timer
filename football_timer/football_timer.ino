@@ -25,6 +25,7 @@
 
 #include <WiFi.h>
 #include <WebServer.h>
+#include <DNSServer.h>
 #include <Preferences.h>
 #include <LittleFS.h>
 #include <esp_now.h>
@@ -91,6 +92,7 @@ const uint32_t FINISH_REARM_MS   = 500;  // finish box: sensor must be clear thi
 // ================================================================
 
 WebServer server(80);
+DNSServer dnsServer;   // answers every name with the box's own address (captive portal)
 Preferences prefs;
 
 enum State : uint8_t { ST_IDLE, ST_ARMED, ST_RUNNING, ST_DONE };
@@ -1091,11 +1093,18 @@ void setup() {
     cleanName(server.arg("n"), nextName);
     sendJson(stateJson());
   });
-  server.onNotFound([] {   // any other URL -> back to the main page
-    server.sendHeader("Location", "/");
+  // Captive portal: the DNS server sends every name to the box, so the phone's "is there
+  // internet?" check (captive.apple.com, connectivitycheck.gstatic.com, msftconnecttest.com)
+  // lands here. It gets a redirect instead of the answer it expects, so the phone decides
+  // this network needs a sign-in page and opens the timer by itself.
+  // Any other URL ends up here too: back to the main page.
+  server.onNotFound([] {
+    server.sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/");
+    server.sendHeader("Cache-Control", "no-store");
     server.send(302, "text/plain", "");
   });
   server.begin();
+  dnsServer.start(53, "*", WiFi.softAPIP());
 
   clearStart = millis();
   setArmed();
@@ -1114,5 +1123,6 @@ void loop() {
   if (runsDirty && state != ST_RUNNING) saveRuns();
   updateBuzzer();
   updateDisplay();
+  dnsServer.processNextRequest();
   server.handleClient();
 }

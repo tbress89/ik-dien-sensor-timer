@@ -288,8 +288,14 @@ Standby isn't saved: after a restart the box is ready again.
 
 1. Connect to the Wi-Fi **FootballTimer** (password `goal12345`). A second box is
    **FootballTimer2**, a third **FootballTimer3**, and so on.
-   Your phone may warn "no internet". Choose to **stay connected**.
-2. Open **http://192.168.4.1** in the browser.
+2. The timer opens by itself, like the sign-in page of hotel Wi-Fi.
+   - **iPhone:** it opens in a small window. You can use the timer right there. To use it
+     in Safari instead, tap **Cancel**, then **Use Without Internet**, and open
+     **http://192.168.4.1**.
+   - **Android:** tap the **Sign in to network** notification if the page doesn't open by
+     itself. If the phone asks, choose to **stay connected** without internet.
+   - Nothing opens? Go to **http://192.168.4.1** in the browser; any other
+     `http://` address takes you there too.
 3. Tap **Start** (this turns on the phone sound; on iPhone the ringer switch must be on).
 4. Pick the mode, change the seconds or options, or tap **Start by hand** to test.
 
