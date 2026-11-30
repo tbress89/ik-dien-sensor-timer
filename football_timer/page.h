@@ -68,6 +68,17 @@ main{max-width:520px;margin:0 auto;padding:14px 16px calc(96px + env(safe-area-i
 .rows div:first-child{border-top:0}
 .rows dt{color:var(--muted)}
 .rows dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+/* lost connection: a band under the header, and the controls pause */
+.offline{background:var(--bad);color:#fff;padding:10px 16px;font-size:15px;line-height:1.35}
+.offline .in{max-width:520px;margin:0 auto;display:flex;gap:10px;align-items:flex-start}
+.offline b{display:block}
+.offline .spin{flex:none;width:16px;height:16px;margin-top:2px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;
+  border-radius:50%;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.offline .spin{animation:none}}
+body.lost main button,body.lost main input{pointer-events:none;opacity:.45}
+body.lost .hero{filter:grayscale(1);opacity:.6}
+body.lost #themeSeg button,body.lost #testPhone{pointer-events:auto;opacity:1}   /* these work without the box */
 /* message with an Undo button, just above the tab bar */
 .toast{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:8;
   max-width:496px;margin:0 auto;display:flex;align-items:center;gap:12px;padding:12px 8px 12px 16px;
@@ -186,6 +197,9 @@ button:disabled{opacity:.4}
       <div class="pill"><span class="dot" id="connDot"></span><span id="connTxt">…</span></div>
     </div>
 </div></header>
+<div class="offline hidden" id="offline" role="alert"><div class="in"><span class="spin"></span>
+  <span><b>No connection to the box</b><span id="offlineTxt">Check that this phone is on the box’s Wi-Fi and the box is on. Trying again…</span></span>
+</div></div>
 
 <main>
   <div class="tab" id="tab-timer">
@@ -363,8 +377,15 @@ async function poll() {
 function cmd(c) { req('/cmd?c=' + c, { method: 'POST' }).catch(() => setOnline(false)); }
 function setting(k, v) { req('/settings?' + k + '=' + v, { method: 'POST' }).catch(() => setOnline(false)); }
 
+let fails = 0;
 function setOnline(on) {
   online = on;
+  fails = on ? 0 : fails + 1;
+  const lost = fails >= 2;
+  $('offline').classList.toggle('hidden', !lost);
+  document.body.classList.toggle('lost', lost);
+  if (lost) $('offlineTxt').textContent = 'Check that this phone is on the Wi-Fi ' +
+    (S ? 'FootballTimer' + (S.box > 1 ? S.box : '') : 'of the box') + ' and the box is on. Trying again…';
   $('connDot').className = 'dot ' + (on ? 'on' : 'off');
   $('connTxt').textContent = on ? 'Online' : 'Offline';
   $('unlockDot').className = 'dot ' + (on ? 'on' : 'off');
@@ -479,8 +500,8 @@ function renderStatic() {
   $('big').classList.toggle('gate', g);
   $('ticksRow').classList.toggle('hidden', g || f);
 
-  $('resultsCard').classList.toggle('hidden', !g);
-  $('boardCard').classList.toggle('hidden', !g);
+  $('resultsCard').classList.toggle('hidden', !g || S.res.length === 0);
+  $('boardCard').classList.toggle('hidden', !g || S.res.length === 0);
   $('runnerCard').classList.toggle('hidden', !g);
   $('bar').classList.toggle('hidden', g || f);
   if (g) {
@@ -513,10 +534,12 @@ function renderStatic() {
   $('tabBadge').textContent = S.runs > 99 ? '99+' : S.runs;
   $('tabBadge').classList.toggle('hidden', !g || !S.runs);
   $('tabLive').classList.toggle('hidden', !running);
-  $('resEmpty').classList.toggle('hidden', g);
-  if (!g) {
-    $('resEmptyTitle').textContent = f ? 'Results are on the start box' : 'No results in shot clock mode';
-    $('resEmptyText').textContent = f ? 'Open the start box’s Wi-Fi to see the times and the leaderboard.'
+  const noRuns = g && S.res.length === 0;
+  $('resEmpty').classList.toggle('hidden', g && !noRuns);
+  if (!g || noRuns) {
+    $('resEmptyTitle').textContent = noRuns ? 'No runs yet' : f ? 'Results are on the start box' : 'No results in shot clock mode';
+    $('resEmptyText').textContent = noRuns ? 'Pass the sensor to start the first run. Times and the leaderboard show up here.'
+                                  : f ? 'Open the start box’s Wi-Fi to see the times and the leaderboard.'
                                       : 'Times are kept in Gate and Two boxes mode.';
   }
   // Timer tab: last run and best time at a glance
