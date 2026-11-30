@@ -31,13 +31,14 @@ const char PAGE[] PROGMEM = R"rawliteral(<!doctype html>
   /* states: purple = ready for the next player, green = clock running.
      All dark enough for white text in the sun. */
   --idle:#5b5468; --wait:#b45309; --ready:#4E2F75; --run:#15803d; --bad:#c81e1e; --go:#15803d;
+  --toast-act:#d2bdf2;
 }
 /* dark: chosen on the phone (Options -> Screen), or "Auto" with the phone in dark mode */
 :root[data-theme="dark"]{ --bg:#120d1a; --card:#1d1628; --text:#f3f0f7; --muted:#a79fb5; --line:#32283f;
-  --brand-soft:#2c2140; --brand-text:#c4a8ec; --ready:#6B3FA0; --idle:#4a4357; --wait:#d97706; --bad:#dc2626; color-scheme:dark; }
+  --brand-soft:#2c2140; --brand-text:#c4a8ec; --ready:#6B3FA0; --idle:#4a4357; --wait:#d97706; --bad:#dc2626; --toast-act:#4E2F75; color-scheme:dark; }
 @media (prefers-color-scheme: dark){
   :root[data-theme="auto"]{ --bg:#120d1a; --card:#1d1628; --text:#f3f0f7; --muted:#a79fb5; --line:#32283f;
-    --brand-soft:#2c2140; --brand-text:#c4a8ec; --ready:#6B3FA0; --idle:#4a4357; --wait:#d97706; --bad:#dc2626; color-scheme:dark; }
+    --brand-soft:#2c2140; --brand-text:#c4a8ec; --ready:#6B3FA0; --idle:#4a4357; --wait:#d97706; --bad:#dc2626; --toast-act:#4E2F75; color-scheme:dark; }
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--text);
@@ -67,6 +68,15 @@ main{max-width:520px;margin:0 auto;padding:14px 16px calc(96px + env(safe-area-i
 .rows div:first-child{border-top:0}
 .rows dt{color:var(--muted)}
 .rows dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+/* message with an Undo button, just above the tab bar */
+.toast{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:8;
+  max-width:496px;margin:0 auto;display:flex;align-items:center;gap:12px;padding:12px 8px 12px 16px;
+  background:var(--text);color:var(--card);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.25);
+  font-size:15px;transition:opacity .2s,transform .2s}
+.toast.hidden{display:flex!important;opacity:0;transform:translateY(12px);pointer-events:none}
+.toast span{flex:1;min-width:0}
+.toast button{flex:none;background:none;border:0;color:var(--toast-act);padding:8px 12px;font-size:15px;font-weight:800}
+@media (prefers-reduced-motion: reduce){.toast{transition:none}}
 .empty{text-align:center;padding:28px 16px;color:var(--muted)}
 .empty b{display:block;color:var(--text);font-size:17px;margin-bottom:4px}
 .top{background:linear-gradient(135deg,var(--brand),var(--brand-dark));color:#fff;
@@ -271,6 +281,8 @@ button:disabled{opacity:.4}
     </section>
   </div>
 </main>
+
+<div class="toast hidden" id="toast" role="status" aria-live="polite"><span id="toastMsg"></span><button type="button" id="toastBtn">Undo</button></div>
 
 <nav class="tabs" aria-label="Sections"><div class="in">
   <button type="button" data-tab="timer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="14" r="7"/><path d="M12 14l3-3M10 3h4M12 3v4"/></svg>Timer<span class="live hidden" id="tabLive"></span></button>
@@ -562,13 +574,41 @@ function setHtml(id, html) { if (shown[id] !== html) { shown[id] = html; $(id).i
 $('goalBtn').onclick = () => { audio(); cmd('goal'); };
 $('standbyBtn').onclick = () => { if (S) { audio(); cmd(S.st === 'idle' ? 'arm' : 'pause'); } };
 
+/* ---------------- messages with Undo ---------------- */
+let toastTimer = null, toastUndo = null;
+function toast(msg, undo) {
+  $('toastMsg').textContent = msg;
+  toastUndo = undo || null;
+  $('toastBtn').classList.toggle('hidden', !undo);
+  $('toast').classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.add('hidden'), 8000);
+}
+$('toastBtn').onclick = () => {
+  const undo = toastUndo;
+  $('toast').classList.add('hidden');
+  clearTimeout(toastTimer);
+  if (undo) undo();
+};
+
+// No "are you sure?": clear straight away, with Undo (the box keeps a copy for a minute).
 $('clearBtn').onclick = () => {
-  if (confirm('Delete all runs and the leaderboard? This can\'t be undone.')) cmd('clear');
+  const n = S ? S.runs : 0;
+  cmd('clear');
+  toast(n + (n === 1 ? ' run' : ' runs') + ' cleared', () =>
+    req('/cmd?c=restore', { method: 'POST' })
+      .then(s => toast(s.runs ? 'Results are back' : 'Can\'t undo: a new run was already saved'))
+      .catch(() => setOnline(false)));
 };
 
 $('results').addEventListener('click', e => {
   const b = e.target.closest('[data-inv]');
-  if (b) cmd('invalid&id=' + b.dataset.inv);
+  if (!b) return;
+  const id = b.dataset.inv;
+  const r = S && S.res.find(x => String(x.id) === id);
+  cmd('invalid&id=' + id);
+  if (r) toast((r.n || 'No name') + ' · ' + fmt(r.t) + ' s ' + (r.x ? 'counts again' : 'marked invalid'),
+               () => cmd('invalid&id=' + id));
 });
 
 /* ---------------- next runner ---------------- */

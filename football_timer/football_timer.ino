@@ -399,9 +399,30 @@ void toggleInvalid(uint32_t id) {
   }
 }
 
+// Clearing keeps a copy in memory for a minute, so the phone can offer "Undo".
+const uint32_t UNDO_CLEAR_MS = 60000;
+Run clearedRuns[MAX_RUNS];
+uint16_t nCleared = 0;
+uint32_t clearedAt = 0;
+
 void clearResults() {
+  if (nRuns) {
+    memcpy(clearedRuns, runs, nRuns * sizeof(Run));
+    nCleared = nRuns;
+    clearedAt = millis();
+  }
   nRuns = 0;
   runsDirty = true;
+}
+
+// Undo a clear: only within the minute, and only while no new run was saved.
+void restoreResults() {
+  if (!nCleared || nRuns || millis() - clearedAt > UNDO_CLEAR_MS) return;
+  memcpy(runs, clearedRuns, nCleared * sizeof(Run));
+  nRuns = nCleared;
+  nCleared = 0;
+  runsDirty = true;
+  Serial.printf("restored %u runs\n", nRuns);
 }
 
 // The knob sets the countdown in shot clock mode and the minimum time in gate mode.
@@ -1006,6 +1027,8 @@ void handleCmd() {
     bootCount = 0;
   } else if (c == "clear") {
     clearResults();
+  } else if (c == "restore") {   // undo "clear"
+    restoreResults();
   } else if (c == "test") {
     playPattern(BEEP_TEST, 3);
   } else {
