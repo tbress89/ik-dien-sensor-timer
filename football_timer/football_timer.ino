@@ -32,7 +32,10 @@
 #include <esp_now.h>
 #include <esp_wifi.h>
 #include <esp_timer.h>
-#include "page.h"
+#include "page.h"      // the page as you edit it (only used for the check below)
+#include "page_gz.h"   // the same page, compressed: this is what the box sends
+static_assert(sizeof(PAGE) - 1 == PAGE_SRC_LEN,
+              "page.h changed: run  python3 tools/make_page.py  to update page_gz.h");
 #include "icons.h"
 
 // ============================ CONFIG ============================
@@ -94,6 +97,7 @@ const uint32_t FINISH_REARM_MS   = 500;  // finish box: sensor must be clear thi
 // ================================================================
 
 WebServer server(80);
+void noteUri();          // diagnostics: remember which address the web server is answering
 DNSServer dnsServer;   // answers every name with the box's own address (captive portal)
 Preferences prefs;
 
@@ -189,6 +193,10 @@ uint32_t lastReadAt = 0;
 uint32_t pulsesCaught = 0;   // diagnostics: passes only the interrupt saw
 uint32_t lastLoopAt = 0;
 uint32_t maxLoopGapMs = 0;   // diagnostics: longest time the loop didn't look at the sensor
+char maxLoopWhy[40] = "";    // what the box was doing then, e.g. "web:/" or "save"
+uint32_t maxLoopAtS = 0;     // when it happened (seconds since start)
+uint32_t slowLoops = 0;      // loops that took longer than SLOW_LOOP_MS
+const uint32_t SLOW_LOOP_MS = 50;
 
 uint32_t eventId = 0;
 const char* eventType = "";
@@ -961,6 +969,9 @@ String stateJson() {
   j += ",\"why\":\""; j += resetWhy; j += "\"";
   j += ",\"clients\":"; j += WiFi.softAPgetStationNum();
   j += ",\"gap\":"; j += maxLoopGapMs;
+  j += ",\"gapwhy\":\""; for (const char* c = maxLoopWhy; *c; c++) if (*c != '"' && *c != '\\') j += *c; j += "\"";
+  j += ",\"gapat\":"; j += maxLoopAtS;
+  j += ",\"slow\":"; j += slowLoops;
   j += ",\"caught\":"; j += pulsesCaught;
   static const char* const MODE_NAMES[] = {"shot", "gate", "start", "finish"};
   j += ",\"mode\":\""; j += MODE_NAMES[cfg.mode];
@@ -1009,6 +1020,7 @@ String stateJson() {
 }
 
 void handleCmd() {
+  noteUri();
   String c = server.arg("c");
   if (c == "start") {
     if (state != ST_RUNNING) startAttempt(millis());
@@ -1027,6 +1039,8 @@ void handleCmd() {
     bootCount = 0;
   } else if (c == "clear") {
     clearResults();
+  } else if (c == "diagreset") {   // start measuring the loop again (e.g. at the start of a training)
+    maxLoopGapMs = 0; maxLoopWhy[0] = 0; maxLoopAtS = 0; slowLoops = 0; pulsesCaught = 0;
   } else if (c == "restore") {   // undo "clear"
     restoreResults();
   } else if (c == "test") {
@@ -1039,6 +1053,7 @@ void handleCmd() {
 }
 
 void handleSettings() {
+  noteUri();
   if (state == ST_RUNNING) {          // don't change the clock mid-attempt
     sendJson(stateJson());
     return;
@@ -1107,23 +1122,24 @@ void setup() {
     Serial.println("ESP-NOW failed: two-box mode won't work");
   }
 
-  server.on("/", HTTP_GET, [] {   // no-store: after a firmware update the phone must not keep the old page
+  server.on("/", HTTP_GET, [] { noteUri();   // no-store: after a firmware update the phone must not keep the old page
     server.sendHeader("Cache-Control", "no-store");
-    server.send_P(200, "text/html", PAGE);
+    server.sendHeader("Content-Encoding", "gzip");   // a third of the size: the box is busy for a shorter time
+    server.send_P(200, "text/html", (const char*)PAGE_GZ, PAGE_GZ_LEN);
   });
-  server.on("/state", HTTP_GET, [] { sendJson(stateJson()); });
+  server.on("/state", HTTP_GET, [] { noteUri(); sendJson(stateJson()); });
   // home-screen app: icons and the web app manifest
   auto icon = [](const uint8_t* png, size_t len) {
     server.sendHeader("Cache-Control", "max-age=86400");
     server.send_P(200, "image/png", (const char*)png, len);
   };
-  server.on("/icon-180.png", HTTP_GET, [icon] { icon(ICON_180, ICON_180_LEN); });
-  server.on("/apple-touch-icon.png", HTTP_GET, [icon] { icon(ICON_180, ICON_180_LEN); });
-  server.on("/icon-192.png", HTTP_GET, [icon] { icon(ICON_192, ICON_192_LEN); });
-  server.on("/favicon.ico", HTTP_GET, [icon] { icon(ICON_192, ICON_192_LEN); });
-  server.on("/icon-512.png", HTTP_GET, [icon] { icon(ICON_512, ICON_512_LEN); });
-  server.on("/logo.png", HTTP_GET, [icon] { icon(LOGO, LOGO_LEN); });
-  server.on("/manifest.json", HTTP_GET, [] {
+  server.on("/icon-180.png", HTTP_GET, [icon] { noteUri(); icon(ICON_180, ICON_180_LEN); });
+  server.on("/apple-touch-icon.png", HTTP_GET, [icon] { noteUri(); icon(ICON_180, ICON_180_LEN); });
+  server.on("/icon-192.png", HTTP_GET, [icon] { noteUri(); icon(ICON_192, ICON_192_LEN); });
+  server.on("/favicon.ico", HTTP_GET, [icon] { noteUri(); icon(ICON_192, ICON_192_LEN); });
+  server.on("/icon-512.png", HTTP_GET, [icon] { noteUri(); icon(ICON_512, ICON_512_LEN); });
+  server.on("/logo.png", HTTP_GET, [icon] { noteUri(); icon(LOGO, LOGO_LEN); });
+  server.on("/manifest.json", HTTP_GET, [] { noteUri();
     String name = BOX_NUMBER > 1 ? "Football Timer " + String(BOX_NUMBER) : String("Football Timer");
     String m = "{\"name\":\"" + name + "\",\"short_name\":\"Timer" + (BOX_NUMBER > 1 ? " " + String(BOX_NUMBER) : String("")) +
                "\",\"start_url\":\"/\",\"display\":\"standalone\",\"background_color\":\"#4E2F75\",\"theme_color\":\"#4E2F75\","
@@ -1134,7 +1150,7 @@ void setup() {
   });
   server.on("/cmd", HTTP_POST, handleCmd);
   server.on("/settings", HTTP_POST, handleSettings);
-  server.on("/name", HTTP_POST, [] {   // next runner; allowed while someone is running
+  server.on("/name", HTTP_POST, [] { noteUri();   // next runner; allowed while someone is running
     cleanName(server.arg("n"), nextName);
     sendJson(stateJson());
   });
@@ -1143,7 +1159,7 @@ void setup() {
   // lands here. It gets a redirect instead of the answer it expects, so the phone decides
   // this network needs a sign-in page and opens the timer by itself.
   // Any other URL ends up here too: back to the main page.
-  server.onNotFound([] {
+  server.onNotFound([] { noteUri();
     server.sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/");
     server.sendHeader("Cache-Control", "no-store");
     server.send(302, "text/plain", "");
@@ -1160,18 +1176,53 @@ void setup() {
                 WiFi.softAPIP().toString().c_str(), host.c_str());
 }
 
+// The web server forgets the address once a request is done, so handlers note it here.
+static char webUri[24] = "";
+void noteUri() { strlcpy(webUri, server.uri().c_str(), sizeof webUri); }
+
+// Diagnostics: each part of the loop is timed, so a slow loop can name its cause.
+static char loopWhy[40];        // slowest part of the loop that just ran
+static uint32_t loopWhyMs = 0;
+static inline void stepDone(uint32_t since, const char* why) {
+  uint32_t d = millis() - since;
+  if (d > loopWhyMs) { loopWhyMs = d; strlcpy(loopWhy, why, sizeof loopWhy); }
+}
+
 void loop() {
   uint32_t loopAt = millis();
-  if (lastLoopAt && loopAt - lastLoopAt > maxLoopGapMs) maxLoopGapMs = loopAt - lastLoopAt;
+  if (lastLoopAt) {
+    uint32_t gap = loopAt - lastLoopAt;
+    if (gap >= SLOW_LOOP_MS) slowLoops++;
+    if (gap > maxLoopGapMs) {
+      maxLoopGapMs = gap;
+      maxLoopAtS = loopAt / 1000;
+      // the part that took most of the gap; otherwise the Wi-Fi system held the chip
+      strlcpy(maxLoopWhy, loopWhyMs * 2 >= gap ? loopWhy : "wifi", sizeof maxLoopWhy);
+      Serial.printf("slowest loop so far: %lu ms (%s, longest part %lu ms)\n", (unsigned long)gap, maxLoopWhy, (unsigned long)loopWhyMs);
+    }
+  }
   lastLoopAt = loopAt;
-  handleLink(millis());
+  loopWhyMs = 0;
+  uint32_t t = millis();
+  handleLink(millis());                                stepDone(t, "link");
+  t = millis();
   if (cfg.mode == MODE_FINISH) updateFinish(millis());
-  else updateLogic();
+  else updateLogic();                                  stepDone(t, "logic");
   // Save between runs, never while the clock runs: writing flash takes a moment
   // and would make the finish time late.
-  if (runsDirty && state != ST_RUNNING) saveRuns();
+  t = millis();
+  if (runsDirty && state != ST_RUNNING) saveRuns();    stepDone(t, "save");
+  t = millis();
   updateBuzzer();
-  updateDisplay();
-  dnsServer.processNextRequest();
+  updateDisplay();                                     stepDone(t, "display");
+  t = millis();
+  dnsServer.processNextRequest();                      stepDone(t, "dns");
+  t = millis();
+  webUri[0] = 0;
   server.handleClient();
+  if (millis() - t > loopWhyMs) {                      // name the page or file it was sending
+    char why[32];
+    snprintf(why, sizeof why, "web:%s", webUri);
+    stepDone(t, why);
+  }
 }

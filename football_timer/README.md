@@ -114,7 +114,7 @@ When the board starts, it lights **a, b, c, d, e, f, g one by one**, then all of
 2. *Settings → Additional boards manager URLs:*
    `https://espressif.github.io/arduino-esp32/package_esp32_index.json`
 3. *Tools → Board → Boards Manager* → install **esp32 by Espressif**.
-4. Open `football_timer/football_timer.ino` (keep `page.h` in the same folder).
+4. Open `football_timer/football_timer.ino` (keep the `.h` files in the same folder).
 5. *Tools*:
    - Board: **ESP32C3 Dev Module**
    - USB CDC On Boot: **Enabled**
@@ -124,6 +124,19 @@ When the board starts, it lights **a, b, c, d, e, f, g one by one**, then all of
 **Upload doesn't start?** Unplug the board, hold the **BOOT** button, plug it in, release BOOT, then upload again.
 
 No extra libraries are needed.
+
+### Changed the phone page?
+
+The page lives in `page.h`, but the box sends a compressed copy, `page_gz.h` (12 KB instead
+of 40 KB, so the box is busy for a shorter time when a phone opens the page). After editing
+`page.h`, run this once from the repository folder:
+
+```bash
+python3 tools/make_page.py
+```
+
+If you forget, the upload stops with *page.h changed: run python3 tools/make_page.py*.
+(It checks the length of the page, so an edit that keeps the exact same length slips through.)
 
 ### Settings at the top of the code
 

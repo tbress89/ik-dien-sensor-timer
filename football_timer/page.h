@@ -68,6 +68,7 @@ main{max-width:520px;margin:0 auto;padding:14px 16px calc(96px + env(safe-area-i
 .rows div:first-child{border-top:0}
 .rows dt{color:var(--muted)}
 .rows dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.rows dd small{display:block;font-size:13px;font-weight:500;color:var(--muted)}
 /* lost connection: a band under the header, and the controls pause */
 .offline{background:var(--bad);color:#fff;padding:10px 16px;font-size:15px;line-height:1.35}
 .offline .in{max-width:520px;margin:0 auto;display:flex;gap:10px;align-items:flex-start}
@@ -289,9 +290,13 @@ button:disabled{opacity:.4}
         <div><dt>Started</dt><dd id="dvBoots">–</dd></div>
         <div><dt>Last start</dt><dd id="dvWhy">–</dd></div>
         <div><dt>Phones connected</dt><dd id="dvClients">–</dd></div>
-        <div><dt>Slowest loop</dt><dd id="dvGap">–</dd></div>
+        <div><dt>Slowest loop</dt><dd><span id="dvGap">–</span><small id="dvGapWhy"></small></dd></div>
+        <div><dt>Loops over 50 ms</dt><dd id="dvSlow">–</dd></div>
         <div><dt>Short passes caught</dt><dd id="dvCaught">–</dd></div>
       </dl>
+      <div class="note">The box looks at the sensor between other jobs. These show how long the longest job kept
+        it away. Reset them before a training to measure just that training.</div>
+      <div class="links"><button type="button" id="diagReset">Reset measurements</button></div>
     </section>
   </div>
 </main>
@@ -561,6 +566,8 @@ function renderStatic() {
   $('dvWhy').textContent = S.why;
   $('dvClients').textContent = S.clients;
   $('dvGap').textContent = S.gap + ' ms';
+  $('dvGapWhy').textContent = S.gap ? gapCause(S.gapwhy) + ' · ' + ago(S.gapat) : '';
+  $('dvSlow').textContent = S.slow;
   $('dvCaught').textContent = S.caught;
   $('sensorDot').className = 'dot ' + (S.sensor ? 'hit' : 'on');
   $('sensorTxt').textContent = S.sensor ? 'Blocked' : 'Clear';
@@ -596,6 +603,29 @@ function setHtml(id, html) { if (shown[id] !== html) { shown[id] = html; $(id).i
 
 $('goalBtn').onclick = () => { audio(); cmd('goal'); };
 $('standbyBtn').onclick = () => { if (S) { audio(); cmd(S.st === 'idle' ? 'arm' : 'pause'); } };
+
+/* ---------------- device diagnostics ---------------- */
+// What the box was doing during its slowest loop, in words.
+function gapCause(w) {
+  if (!w) return 'cause unknown';
+  if (w.startsWith('web:')) {
+    const u = w.slice(4);
+    if (u === '/') return 'sending the page';
+    if (u === '/state') return 'answering a phone';
+    if (u.endsWith('.png') || u === '/favicon.ico') return 'sending the logo or icons';
+    if (u === '/manifest.json') return 'sending the app details';
+    if (u === '/cmd' || u === '/settings' || u === '/name') return 'handling a button';
+    return 'redirecting a phone to the timer';
+  }
+  return { save: 'saving runs to flash', link: 'talking to the other box', logic: 'timer logic',
+           display: 'display and buzzer', dns: 'Wi-Fi name lookup', wifi: 'Wi-Fi system (not the timer)' }[w] || w;
+}
+function ago(s) {
+  if (S.up - s < 60) return 'just now';
+  const m = Math.floor((S.up - s) / 60);
+  return m < 60 ? m + ' min ago' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min ago';
+}
+$('diagReset').onclick = () => { cmd('diagreset'); toast('Measurements reset'); };
 
 /* ---------------- messages with Undo ---------------- */
 let toastTimer = null, toastUndo = null;
