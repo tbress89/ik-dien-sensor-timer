@@ -16,17 +16,28 @@ const char PAGE[] PROGMEM = R"rawliteral(<!doctype html>
 <link rel="icon" type="image/png" href="/icon-192.png">
 <link rel="manifest" href="/manifest.json">
 <title>Football Timer</title>
+<script>
+  // screen theme: "light" (default, for outdoors), "dark" or "auto" (follow the phone)
+  var theme = 'light';
+  try { theme = localStorage.getItem('theme') || 'light'; } catch (e) {}
+  document.documentElement.dataset.theme = theme;
+</script>
 <style>
 :root{
   /* club colors, the same as ik-dien-trainingen */
-  --brand:#4E2F75; --brand-dark:#3A1F5C; --brand-accent:#6B3FA0; --brand-soft:#EAE6F0; --brand-text:#4E2F75;
-  --bg:#F5F3F7; --card:#ffffff; --text:#1A1A2E; --muted:#666677; --line:#e6e1ec;
-  /* states: purple = ready for the next player, green = clock running */
-  --idle:#6b6478; --wait:#d97706; --ready:#4E2F75; --run:#16803c; --bad:#dc2626; --go:#16803c;
+  --brand:#4E2F75; --brand-dark:#3A1F5C; --brand-accent:#6B3FA0; --brand-soft:#e4dcef; --brand-text:#4E2F75;
+  /* outdoor light theme (the default): extra contrast so it stays readable in sunlight */
+  --bg:#EFEBF4; --card:#ffffff; --text:#0d0a14; --muted:#4a4458; --line:#cbc2d8;
+  /* states: purple = ready for the next player, green = clock running.
+     All dark enough for white text in the sun. */
+  --idle:#5b5468; --wait:#b45309; --ready:#4E2F75; --run:#15803d; --bad:#c81e1e; --go:#15803d;
 }
+/* dark: chosen on the phone (Options -> Screen), or "Auto" with the phone in dark mode */
+:root[data-theme="dark"]{ --bg:#120d1a; --card:#1d1628; --text:#f3f0f7; --muted:#a79fb5; --line:#32283f;
+  --brand-soft:#2c2140; --brand-text:#c4a8ec; --ready:#6B3FA0; --idle:#4a4357; --wait:#d97706; --bad:#dc2626; color-scheme:dark; }
 @media (prefers-color-scheme: dark){
-  :root{ --bg:#120d1a; --card:#1d1628; --text:#f3f0f7; --muted:#a79fb5; --line:#32283f;
-         --brand-soft:#2c2140; --brand-text:#c4a8ec; --ready:#6B3FA0; --idle:#4a4357; }
+  :root[data-theme="auto"]{ --bg:#120d1a; --card:#1d1628; --text:#f3f0f7; --muted:#a79fb5; --line:#32283f;
+    --brand-soft:#2c2140; --brand-text:#c4a8ec; --ready:#6B3FA0; --idle:#4a4357; --wait:#d97706; --bad:#dc2626; color-scheme:dark; }
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--text);
@@ -73,9 +84,11 @@ button:disabled{opacity:.4}
 .stepper .val{font-size:40px;font-weight:800;font-variant-numeric:tabular-nums}
 .stepper .val small{font-size:16px;color:var(--muted);font-weight:600}
 .toggle{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line)}
-.toggle:first-of-type{border-top:0}
+label.toggle:first-of-type{border-top:0}
 .toggle input{width:22px;height:22px;accent-color:var(--brand-accent)}
 .note{font-size:13px;color:var(--muted);margin-top:6px}
+.toggle .seg{margin:0;padding:3px;border-radius:10px;flex:none}
+.toggle .seg button{padding:7px 12px;font-size:14px;border-radius:8px}
 
 .seg{display:flex;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px;margin-bottom:12px}
 .seg button{flex:1;border:0;border-radius:10px;padding:11px 6px;font-size:15px;background:transparent}
@@ -205,6 +218,13 @@ button:disabled{opacity:.4}
     <label class="toggle" id="ticksRow">Beep on the last 3 seconds <input type="checkbox" id="optTicks"></label>
     <label class="toggle">Buzzer on the box <input type="checkbox" id="optBuzz"></label>
     <label class="toggle">Sound on this phone <input type="checkbox" id="optPhone"></label>
+    <div class="toggle">Screen
+      <div class="seg" id="themeSeg" role="group" aria-label="Screen theme">
+        <button type="button" data-theme="light">Light</button>
+        <button type="button" data-theme="dark">Dark</button>
+        <button type="button" data-theme="auto">Auto</button>
+      </div>
+    </div>
     <div class="links">
       <button data-cmd="test">Test buzzer</button>
       <button id="testPhone">Test phone sound</button>
@@ -549,6 +569,16 @@ document.querySelectorAll('#roleSeg button').forEach(b => {
 });
 $('optTicks').onchange = e => setting('ticks', e.target.checked ? 1 : 0);
 $('optBuzz').onchange  = e => setting('buzz',  e.target.checked ? 1 : 0);
+function showTheme() {
+  document.querySelectorAll('#themeSeg button').forEach(b => b.classList.toggle('on', b.dataset.theme === theme));
+}
+document.querySelectorAll('#themeSeg button').forEach(b => b.onclick = () => {
+  theme = b.dataset.theme;
+  document.documentElement.dataset.theme = theme;
+  try { localStorage.setItem('theme', theme); } catch (e) {}
+  showTheme();
+});
+showTheme();
 $('optPhone').onchange = e => {
   phoneSound = e.target.checked;
   try { localStorage.setItem('phoneSound', phoneSound ? '1' : '0'); } catch (err) {}
