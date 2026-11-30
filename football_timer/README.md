@@ -294,12 +294,17 @@ Standby isn't saved: after a restart the box is ready again.
      **http://192.168.4.1**.
    - **Android:** tap the **Sign in to network** notification if the page doesn't open by
      itself. If the phone asks, choose to **stay connected** without internet.
-   - Nothing opens? Go to **http://192.168.4.1** in the browser; any other
-     `http://` address takes you there too.
-3. Tap **Start** (this turns on the phone sound; on iPhone the ringer switch must be on).
+   - Nothing opens? Go to **http://192.168.4.1** in the browser, or **http://timer.local**
+     (box 2: **timer2.local**). Any other `http://` address takes you there too.
+3. Tap **Start training** (this turns on the phone sound; on iPhone the ringer switch must be on).
 4. Pick the mode, change the seconds or options, or tap **Start by hand** to test.
 
 Several phones can be connected at the same time.
+
+**As an app on your home screen:** open the timer in Safari (iPhone: tap **Share** →
+**Add to Home Screen**) or Chrome (Android: **⋮** → **Add to Home screen**). It gets the
+IK DIEN club icon and opens full screen. Your phone still has to be on the box's Wi-Fi.
+Each box gets its own icon: *Timer* for box 1, *Timer 2* for box 2.
 
 ---
 

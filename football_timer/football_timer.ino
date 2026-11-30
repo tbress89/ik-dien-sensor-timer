@@ -26,12 +26,14 @@
 #include <WiFi.h>
 #include <WebServer.h>
 #include <DNSServer.h>
+#include <ESPmDNS.h>
 #include <Preferences.h>
 #include <LittleFS.h>
 #include <esp_now.h>
 #include <esp_wifi.h>
 #include <esp_timer.h>
 #include "page.h"
+#include "icons.h"
 
 // ============================ CONFIG ============================
 
@@ -1087,6 +1089,26 @@ void setup() {
     server.send_P(200, "text/html", PAGE);
   });
   server.on("/state", HTTP_GET, [] { sendJson(stateJson()); });
+  // home-screen app: icons and the web app manifest
+  auto icon = [](const uint8_t* png, size_t len) {
+    server.sendHeader("Cache-Control", "max-age=86400");
+    server.send_P(200, "image/png", (const char*)png, len);
+  };
+  server.on("/icon-180.png", HTTP_GET, [icon] { icon(ICON_180, ICON_180_LEN); });
+  server.on("/apple-touch-icon.png", HTTP_GET, [icon] { icon(ICON_180, ICON_180_LEN); });
+  server.on("/icon-192.png", HTTP_GET, [icon] { icon(ICON_192, ICON_192_LEN); });
+  server.on("/favicon.ico", HTTP_GET, [icon] { icon(ICON_192, ICON_192_LEN); });
+  server.on("/icon-512.png", HTTP_GET, [icon] { icon(ICON_512, ICON_512_LEN); });
+  server.on("/logo.png", HTTP_GET, [icon] { icon(LOGO, LOGO_LEN); });
+  server.on("/manifest.json", HTTP_GET, [] {
+    String name = BOX_NUMBER > 1 ? "Football Timer " + String(BOX_NUMBER) : String("Football Timer");
+    String m = "{\"name\":\"" + name + "\",\"short_name\":\"Timer" + (BOX_NUMBER > 1 ? " " + String(BOX_NUMBER) : String("")) +
+               "\",\"start_url\":\"/\",\"display\":\"standalone\",\"background_color\":\"#4E2F75\",\"theme_color\":\"#4E2F75\","
+               "\"icons\":[{\"src\":\"/icon-192.png\",\"sizes\":\"192x192\",\"type\":\"image/png\",\"purpose\":\"any maskable\"},"
+               "{\"src\":\"/icon-512.png\",\"sizes\":\"512x512\",\"type\":\"image/png\",\"purpose\":\"any maskable\"}]}";
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "application/manifest+json", m);
+  });
   server.on("/cmd", HTTP_POST, handleCmd);
   server.on("/settings", HTTP_POST, handleSettings);
   server.on("/name", HTTP_POST, [] {   // next runner; allowed while someone is running
@@ -1105,10 +1127,14 @@ void setup() {
   });
   server.begin();
   dnsServer.start(53, "*", WiFi.softAPIP());
+  // http://timer.local (box 1), http://timer2.local (box 2), ... as an easy address to type
+  String host = BOX_NUMBER > 1 ? "timer" + String(BOX_NUMBER) : String("timer");
+  if (MDNS.begin(host.c_str())) MDNS.addService("http", "tcp", 80);
 
   clearStart = millis();
   setArmed();
-  Serial.printf("Box %d: Wi-Fi \"%s\" up. Open http://%s\n", BOX_NUMBER, ssid.c_str(), WiFi.softAPIP().toString().c_str());
+  Serial.printf("Box %d: Wi-Fi \"%s\" up. Open http://%s or http://%s.local\n", BOX_NUMBER, ssid.c_str(),
+                WiFi.softAPIP().toString().c_str(), host.c_str());
 }
 
 void loop() {

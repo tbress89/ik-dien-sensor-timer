@@ -7,29 +7,44 @@ const char PAGE[] PROGMEM = R"rawliteral(<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f172a">
+<meta name="theme-color" content="#4E2F75">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Timer">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="icon" type="image/png" href="/icon-192.png">
+<link rel="manifest" href="/manifest.json">
 <title>Football Timer</title>
 <style>
 :root{
-  --bg:#f1f5f9; --card:#ffffff; --text:#0f172a; --muted:#64748b; --line:#e2e8f0;
-  --idle:#64748b; --wait:#d97706; --ready:#16a34a; --run:#2563eb; --bad:#dc2626;
+  /* club colors, the same as ik-dien-trainingen */
+  --brand:#4E2F75; --brand-dark:#3A1F5C; --brand-accent:#6B3FA0; --brand-soft:#EAE6F0; --brand-text:#4E2F75;
+  --bg:#F5F3F7; --card:#ffffff; --text:#1A1A2E; --muted:#666677; --line:#e6e1ec;
+  /* states: purple = ready for the next player, green = clock running */
+  --idle:#6b6478; --wait:#d97706; --ready:#4E2F75; --run:#16803c; --bad:#dc2626; --go:#16803c;
 }
 @media (prefers-color-scheme: dark){
-  :root{ --bg:#0b1120; --card:#151e31; --text:#f1f5f9; --muted:#94a3b8; --line:#26324a; }
+  :root{ --bg:#120d1a; --card:#1d1628; --text:#f3f0f7; --muted:#a79fb5; --line:#32283f;
+         --brand-soft:#2c2140; --brand-text:#c4a8ec; --ready:#6B3FA0; --idle:#4a4357; }
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--text);
   font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-main{max-width:520px;margin:0 auto;padding:12px 16px 32px}
-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
-h1{font-size:18px;margin:0;white-space:nowrap}
+main{max-width:520px;margin:0 auto;padding:14px 16px 32px}
+.top{background:linear-gradient(135deg,var(--brand),var(--brand-dark));color:#fff;
+  padding:max(10px,env(safe-area-inset-top)) 16px 10px;box-shadow:0 4px 12px rgba(0,0,0,.12)}
+.top .in{max-width:520px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:8px}
+h1{font-size:18px;margin:0;white-space:nowrap;display:flex;align-items:center;gap:10px}
+h1 img{height:36px;width:auto;flex:none}
 .pills{display:flex;gap:6px}
-.pill{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);white-space:nowrap;
-  background:var(--card);border:1px solid var(--line);border-radius:99px;padding:4px 10px}
+.pill{display:flex;align-items:center;gap:6px;font-size:13px;color:#fff;white-space:nowrap;
+  background:rgba(255,255,255,.14);border-radius:99px;padding:4px 10px}
+.pill .dot.on{background:#4ade80}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--muted)}
-.dot.on{background:var(--ready)} .dot.off{background:var(--bad)} .dot.hit{background:var(--wait)}
+.dot.on{background:var(--go)} .dot.off{background:var(--bad)} .dot.hit{background:var(--wait)}
 
-.hero{border-radius:20px;padding:18px 16px 20px;color:#fff;text-align:center;
+.hero{border-radius:16px;padding:18px 16px 20px;color:#fff;text-align:center;
   background:var(--idle);transition:background .2s}
 .hero.wait{background:var(--wait)} .hero.ready{background:var(--ready)}
 .hero.run{background:var(--run)} .hero.bad{background:var(--bad)}
@@ -43,15 +58,15 @@ h1{font-size:18px;margin:0;white-space:nowrap}
 
 .wide{display:block;width:100%;margin-top:14px}
 #standbyBtn{font-size:18px}
-#goalBtn{font-size:30px;padding:26px 12px;background:var(--ready);color:#fff;border-color:var(--ready)}
-#standbyBtn.wake{background:var(--ready);color:#fff;border-color:var(--ready)}
-button{font:inherit;border:0;border-radius:14px;padding:16px 12px;font-weight:700;cursor:pointer;
+#goalBtn{font-size:30px;padding:26px 12px;background:var(--go);color:#fff;border-color:var(--go)}
+#standbyBtn.wake{background:var(--brand);color:#fff;border-color:var(--brand)}
+button{font:inherit;border:0;border-radius:12px;padding:16px 12px;font-weight:700;cursor:pointer;
   background:var(--card);color:var(--text);border:1px solid var(--line)}
 button:active{transform:scale(.98)}
 button:disabled{opacity:.4}
 .hidden{display:none!important}
 
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-top:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 2px 4px rgba(0,0,0,.05);padding:14px 16px;margin-top:14px}
 .card h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 10px}
 .stepper{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .stepper button{width:56px;height:56px;padding:0;font-size:28px;border-radius:50%}
@@ -59,28 +74,29 @@ button:disabled{opacity:.4}
 .stepper .val small{font-size:16px;color:var(--muted);font-weight:600}
 .toggle{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line)}
 .toggle:first-of-type{border-top:0}
-.toggle input{width:22px;height:22px;accent-color:var(--run)}
+.toggle input{width:22px;height:22px;accent-color:var(--brand-accent)}
 .note{font-size:13px;color:var(--muted);margin-top:6px}
 
 .seg{display:flex;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px;margin-bottom:12px}
 .seg button{flex:1;border:0;border-radius:10px;padding:11px 6px;font-size:15px;background:transparent}
-.seg button.on{background:var(--run);color:#fff}
+.seg button.on{background:var(--brand);color:#fff}
 .runner{display:flex;gap:8px}
 .runner input{flex:1;min-width:0;font:inherit;font-size:18px;padding:12px 14px;border-radius:12px;
   border:1px solid var(--line);background:var(--bg);color:var(--text)}
 .runner button{padding:0 16px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .chips button{padding:7px 12px;border-radius:99px;font-size:14px;font-weight:600}
-.chips button.on{background:var(--run);color:#fff;border-color:var(--run)}
+.chips button{background:var(--brand-soft);color:var(--brand-text);border-color:transparent}
+.chips button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
 .results{list-style:none;margin:0;padding:0}
 .results li{display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line);
   font-variant-numeric:tabular-nums}
 .results li:first-child{border-top:0}
-.results li.best{font-weight:800;color:var(--ready)}
+.results li.best{font-weight:800;color:var(--brand-text)}
 .results .n{color:var(--muted)}
 .results .who{font-weight:600}
 .results .rank{display:inline-block;width:26px;color:var(--muted)}
-.results li.gold{color:var(--ready);font-weight:800}
+.results li.gold{color:var(--brand-text);font-weight:800}
 .results li{align-items:center}
 .results .right{display:flex;align-items:center;gap:10px}
 .results .act{padding:5px 10px;border-radius:8px;font-size:13px;font-weight:600;min-width:64px}
@@ -90,27 +106,39 @@ button:disabled{opacity:.4}
 .links{display:flex;gap:10px;margin-top:10px}
 .links button{flex:1;padding:12px;font-weight:600;font-size:14px}
 
-#unlock{position:fixed;inset:0;background:rgba(15,23,42,.92);display:flex;flex-direction:column;
-  align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;color:#fff;z-index:9}
-#unlock button{background:var(--ready);color:#fff;border:0;font-size:22px;padding:20px 40px}
-#unlock p{max-width:320px;opacity:.85;margin:0}
+#unlock{position:fixed;inset:0;background:linear-gradient(160deg,var(--brand),var(--brand-dark));color:#fff;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:28px;padding:24px;text-align:center;z-index:9}
+#unlock .splash{display:flex;flex-direction:column;align-items:center;gap:10px}
+#unlock .splash img{height:150px;width:auto}
+#unlock h2{font-size:28px;margin:8px 0 0;letter-spacing:-.01em}
+#unlock .u-info{display:flex;align-items:center;gap:8px;color:rgba(255,255,255,.8);font-size:15px;margin:0}
+#unlock .dot.on{background:#4ade80}
+#unlock button{background:#fff;color:var(--brand);border:0;font-size:20px;font-weight:700;
+  padding:18px 0;width:min(320px,100%);border-radius:14px}
+#unlock button:active{transform:scale(.98)}
+#unlock .u-hint{max-width:300px;color:rgba(255,255,255,.7);font-size:13px;margin:0}
 </style>
 </head>
 <body>
 <div id="unlock">
-  <div style="font-size:48px">⚽</div>
-  <button id="unlockBtn">Start</button>
-  <p>Tap to turn on the phone sound. Turn your volume up (on iPhone: ringer switch on).</p>
+  <div class="splash">
+    <img src="/logo.png" alt="IK DIEN 1924">
+    <h2 id="unlockName">Football Timer</h2>
+    <p class="u-info"><span class="dot" id="unlockDot"></span><span id="unlockInfo">Connecting to the box…</span></p>
+  </div>
+  <button id="unlockBtn">Start training</button>
+  <p class="u-hint">Turn your volume up for the start and finish sounds. On iPhone, switch the ringer on.</p>
 </div>
 
-<main>
-  <header>
-    <h1 id="title">⚽ Football Timer</h1>
+<header class="top"><div class="in">
+    <h1><img src="/logo.png" alt=""><span id="title">Football Timer</span></h1>
     <div class="pills">
       <div class="pill"><span class="dot" id="sensorDot"></span><span id="sensorTxt">Sensor</span></div>
       <div class="pill"><span class="dot" id="connDot"></span><span id="connTxt">…</span></div>
     </div>
-  </header>
+</div></header>
+
+<main>
 
   <div class="seg" id="modeSeg">
     <button data-mode="shot">Shot clock</button>
@@ -249,6 +277,8 @@ function setOnline(on) {
   online = on;
   $('connDot').className = 'dot ' + (on ? 'on' : 'off');
   $('connTxt').textContent = on ? 'Online' : 'Offline';
+  $('unlockDot').className = 'dot ' + (on ? 'on' : 'off');
+  if (!on) $('unlockInfo').textContent = "Can't reach the box. Is this phone on its Wi-Fi?";
 }
 
 function apply(s) {
@@ -308,7 +338,12 @@ function heroInfo() {
 function renderStatic() {
   if (!S) return;
   const name = 'Football Timer' + (S.box > 1 ? ' ' + S.box : '');
-  if (document.title !== name) { document.title = name; $('title').textContent = '⚽ ' + name; }
+  if (document.title !== name) {
+    document.title = name; $('title').textContent = name; $('unlockName').textContent = name;
+    document.querySelector('meta[name="apple-mobile-web-app-title"]').content = 'Timer' + (S.box > 1 ? ' ' + S.box : '');
+  }
+  const modeName = { shot: 'Shot clock', gate: 'Gate', start: 'Two boxes · start', finish: 'Two boxes · finish' }[S.mode] || '';
+  $('unlockInfo').textContent = 'Ready · ' + modeName + (S.mode === 'finish' ? '' : ' · ' + S.runs + (S.runs === 1 ? ' run' : ' runs') + ' saved');
   const [cls, label, sub] = heroInfo();
   $('hero').className = 'hero ' + cls;
   $('label').textContent = label;
