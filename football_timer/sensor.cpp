@@ -53,7 +53,8 @@ void readSensor(uint32_t now) {
   int64_t t = esp_timer_get_time();
 
   if (raw && !sensorRaw) {
-    detectStartUs = (fall && t - fall < 100000) ? fall : t;   // fall back to "now" if the edge was missed
+    // The interrupt's moment, however long the loop was busy; "now" only if it missed the edge.
+    detectStartUs = (newFall && fall) ? fall : t;
     detectStart = (uint32_t)(detectStartUs / 1000);
   } else if (!raw && !sensorRaw && newFall && rise > fall && t - fall < 1000000 &&
              rise - fall >= (int64_t)TRIGGER_STABLE_MS * 1000) {

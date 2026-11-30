@@ -155,6 +155,22 @@ python3 tools/make_page.py
 If you forget, the upload stops with *page.h changed: run python3 tools/make_page.py*.
 (It checks the length of the page, so an edit that keeps the exact same length slips through.)
 
+### Automatic tests
+
+The timing logic (sensor, gate, shot clock, results, the two-box clock sync) can be tested
+on the Mac without a box: the tests compile the real code with a fake clock, fake pins and a
+fake radio, and play out situations like *"the beam breaks at 0 s, the box is busy for 200 ms,
+the player passes in 6 ms"*. Run them from the repository folder:
+
+```bash
+test/run_tests.sh
+```
+
+It prints `ok` or `FAIL` per test and ends with e.g. `29 tests, 94 checks, 0 failed`. Run it
+after every change to the firmware; it takes a few seconds. The tests are in
+[`test/test_timing.cpp`](../test/test_timing.cpp), the fake hardware in `test/fakes/`.
+They don't replace the pitch: range, sunlight, sound and Wi-Fi still need the real boxes.
+
 ### Settings in `config.h`
 
 Pins, parts and timings are all in [`config.h`](config.h).
