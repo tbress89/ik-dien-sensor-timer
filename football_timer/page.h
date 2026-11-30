@@ -42,7 +42,33 @@ const char PAGE[] PROGMEM = R"rawliteral(<!doctype html>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--text);
   font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-main{max-width:520px;margin:0 auto;padding:14px 16px 32px}
+main{max-width:520px;margin:0 auto;padding:14px 16px calc(96px + env(safe-area-inset-bottom))}
+.tab:not(.on){display:none}
+.tab>:first-child{margin-top:0}
+/* bottom tab bar */
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--card);border-top:1px solid var(--line);
+  padding:6px 8px calc(6px + env(safe-area-inset-bottom));display:flex;justify-content:center}
+.tabs .in{display:flex;width:100%;max-width:520px}
+.tabs button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;border:0;background:none;
+  padding:6px 4px;font-size:12px;font-weight:600;color:var(--muted);border-radius:10px;position:relative}
+.tabs button svg{width:26px;height:26px}
+.tabs button.on{color:var(--brand-text)}
+.tabs button.on svg{stroke-width:2.4}
+.tabs .badge{position:absolute;top:2px;left:calc(50% + 8px);min-width:18px;height:18px;padding:0 5px;border-radius:9px;
+  background:var(--brand);color:#fff;font-size:11px;line-height:18px;font-variant-numeric:tabular-nums}
+.tabs .live{position:absolute;top:5px;left:calc(50% + 10px);width:9px;height:9px;border-radius:50%;background:var(--run);
+  box-shadow:0 0 0 2px var(--card)}
+.glance{display:flex;justify-content:space-between;gap:10px;margin-top:10px;font-size:15px;font-variant-numeric:tabular-nums}
+.glance>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.glance b{font-weight:700}
+.glance .best b{color:var(--brand-text)}
+.rows{margin:0}
+.rows div{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line);font-size:15px}
+.rows div:first-child{border-top:0}
+.rows dt{color:var(--muted)}
+.rows dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.empty{text-align:center;padding:28px 16px;color:var(--muted)}
+.empty b{display:block;color:var(--text);font-size:17px;margin-bottom:4px}
 .top{background:linear-gradient(135deg,var(--brand),var(--brand-dark));color:#fff;
   padding:max(10px,env(safe-area-inset-top)) 16px 10px;box-shadow:0 4px 12px rgba(0,0,0,.12)}
 .top .in{max-width:520px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -84,7 +110,7 @@ button:disabled{opacity:.4}
 .stepper .val{font-size:40px;font-weight:800;font-variant-numeric:tabular-nums}
 .stepper .val small{font-size:16px;color:var(--muted);font-weight:600}
 .toggle{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line)}
-label.toggle:first-of-type{border-top:0}
+.card h2+.toggle,.card h2+.toggle.hidden+.toggle{border-top:0}
 .toggle input{width:22px;height:22px;accent-color:var(--brand-accent)}
 .note{font-size:13px;color:var(--muted);margin-top:6px}
 .toggle .seg{margin:0;padding:3px;border-radius:10px;flex:none}
@@ -152,89 +178,105 @@ label.toggle:first-of-type{border-top:0}
 </div></header>
 
 <main>
-
-  <div class="seg" id="modeSeg">
-    <button data-mode="shot">Shot clock</button>
-    <button data-mode="gate">Gate</button>
-    <button data-mode="start">Two boxes</button>
+  <div class="tab" id="tab-timer">
+    <div class="seg" id="modeSeg">
+      <button data-mode="shot">Shot clock</button>
+      <button data-mode="gate">Gate</button>
+      <button data-mode="start">Two boxes</button>
+    </div>
+    <section class="card hidden" id="roleCard" style="margin:0 0 12px">
+      <h2>This box is the</h2>
+      <div class="seg" id="roleSeg" style="margin:0">
+        <button data-role="start">Start</button>
+        <button data-role="finish">Finish</button>
+      </div>
+      <div class="note" id="linkNote"></div>
+    </section>
+    <section class="hero" id="hero">
+      <div class="label" id="label">Connecting…</div>
+      <div class="sub" id="sub"></div>
+      <div class="big" id="big">–</div>
+      <div class="bar" id="bar"><div id="barFill"></div></div>
+    </section>
+    <div class="glance hidden" id="glance"><span id="glLast"></span><span class="best" id="glBest"></span></div>
+    <button id="goalBtn" class="wide hidden">⚽ Goal!</button>
+    <button id="standbyBtn" class="wide">Standby</button>
+    <section class="card hidden" id="runnerCard">
+      <h2>Next runner</h2>
+      <div class="runner">
+        <input id="nameIn" type="text" maxlength="16" placeholder="Name" autocomplete="off" enterkeyhint="done">
+        <button id="nameClear" aria-label="No name">✕</button>
+      </div>
+      <div class="chips" id="chips"></div>
+      <div class="note" id="nextNote"></div>
+    </section>
+    <section class="card" id="durCard">
+      <h2 id="durTitle">Seconds to score</h2>
+      <div class="stepper">
+        <button id="minus" aria-label="Less">−</button>
+        <div class="val"><span id="durVal">5</span> <small>s</small></div>
+        <button id="plus" aria-label="More">+</button>
+      </div>
+      <div class="note" id="lockNote">You can also turn the knob on the box.</div>
+    </section>
+    <button id="startBtn" class="wide" data-cmd="start">Start by hand</button>
   </div>
 
-  <section class="card hidden" id="roleCard" style="margin:0 0 12px">
-    <h2>This box is the</h2>
-    <div class="seg" id="roleSeg" style="margin:0">
-      <button data-role="start">Start</button>
-      <button data-role="finish">Finish</button>
-    </div>
-    <div class="note" id="linkNote"></div>
-  </section>
+  <div class="tab" id="tab-results">
+    <section class="card empty hidden" id="resEmpty"><b id="resEmptyTitle"></b><span id="resEmptyText"></span></section>
+    <section class="card hidden" id="boardCard">
+      <h2>Leaderboard</h2>
+      <ol class="results" id="board"></ol>
+      <div class="note" id="noBoard">Enter a name before a run to get on the leaderboard.</div>
+    </section>
+    <section class="card hidden" id="resultsCard">
+      <h2>Last runs</h2>
+      <ol class="results" id="results"></ol>
+      <div class="note" id="noResults">No times yet. Pass the sensor to start.</div>
+      <div class="note" id="invNote">Was a run not right? Tap <b>Invalid</b>: it stays in this list but no longer counts for the leaderboard. Tap <b>Undo</b> to count it again.</div>
+      <div class="links"><button id="clearBtn">Clear all results</button></div>
+    </section>
+  </div>
 
-  <section class="hero" id="hero">
-    <div class="label" id="label">Connecting…</div>
-    <div class="sub" id="sub"></div>
-    <div class="big" id="big">–</div>
-    <div class="bar" id="bar"><div id="barFill"></div></div>
-  </section>
-
-  <button id="goalBtn" class="wide hidden">⚽ Goal!</button>
-  <button id="standbyBtn" class="wide">Standby</button>
-
-
-  <section class="card" id="durCard">
-    <h2 id="durTitle">Seconds to score</h2>
-    <div class="stepper">
-      <button id="minus" aria-label="Less">−</button>
-      <div class="val"><span id="durVal">5</span> <small>s</small></div>
-      <button id="plus" aria-label="More">+</button>
-    </div>
-    <div class="note" id="lockNote">You can also turn the knob on the box.</div>
-  </section>
-
-  <section class="card hidden" id="runnerCard">
-    <h2>Next runner</h2>
-    <div class="runner">
-      <input id="nameIn" type="text" maxlength="16" placeholder="Name" autocomplete="off" enterkeyhint="done">
-      <button id="nameClear" aria-label="No name">✕</button>
-    </div>
-    <div class="chips" id="chips"></div>
-    <div class="note" id="nextNote"></div>
-  </section>
-
-  <section class="card hidden" id="boardCard">
-    <h2>Leaderboard</h2>
-    <ol class="results" id="board"></ol>
-    <div class="note" id="noBoard">Enter a name before a run to get on the leaderboard.</div>
-  </section>
-
-  <section class="card hidden" id="resultsCard">
-    <h2>Last runs</h2>
-    <ol class="results" id="results"></ol>
-    <div class="note" id="noResults">No times yet. Pass the sensor to start.</div>
-    <div class="note" id="invNote">Was a run not right? Tap <b>Invalid</b>: it stays in this list but no longer counts for the leaderboard. Tap <b>Undo</b> to count it again.</div>
-    <div class="links"><button id="clearBtn">Clear all results</button></div>
-  </section>
-
-  <section class="card">
-    <h2>Options</h2>
-    <label class="toggle" id="ticksRow">Beep on the last 3 seconds <input type="checkbox" id="optTicks"></label>
-    <label class="toggle">Buzzer on the box <input type="checkbox" id="optBuzz"></label>
-    <label class="toggle">Sound on this phone <input type="checkbox" id="optPhone"></label>
-    <div class="toggle">Screen
-      <div class="seg" id="themeSeg" role="group" aria-label="Screen theme">
-        <button type="button" data-theme="light">Light</button>
-        <button type="button" data-theme="dark">Dark</button>
-        <button type="button" data-theme="auto">Auto</button>
+  <div class="tab" id="tab-settings">
+    <section class="card">
+      <h2>Options</h2>
+      <label class="toggle" id="ticksRow">Beep on the last 3 seconds <input type="checkbox" id="optTicks"></label>
+      <label class="toggle">Buzzer on the box <input type="checkbox" id="optBuzz"></label>
+      <label class="toggle">Sound on this phone <input type="checkbox" id="optPhone"></label>
+      <div class="toggle">Screen
+        <div class="seg" id="themeSeg" role="group" aria-label="Screen theme">
+          <button type="button" data-theme="light">Light</button>
+          <button type="button" data-theme="dark">Dark</button>
+          <button type="button" data-theme="auto">Auto</button>
+        </div>
       </div>
-    </div>
-    <div class="links">
-      <button data-cmd="test">Test buzzer</button>
-      <button id="testPhone">Test phone sound</button>
-    </div>
-  </section>
-
-  <button id="startBtn" class="wide" data-cmd="start">Start by hand</button>
-
-  <div class="note" id="diag" style="text-align:center;margin-top:18px"></div>
+      <div class="links">
+        <button data-cmd="test">Test buzzer</button>
+        <button id="testPhone">Test phone sound</button>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Device</h2>
+      <dl class="rows">
+        <div><dt>Box</dt><dd id="dvBox">–</dd></div>
+        <div><dt>Address</dt><dd id="dvAddr">–</dd></div>
+        <div><dt>On for</dt><dd id="dvUp">–</dd></div>
+        <div><dt>Started</dt><dd id="dvBoots">–</dd></div>
+        <div><dt>Last start</dt><dd id="dvWhy">–</dd></div>
+        <div><dt>Phones connected</dt><dd id="dvClients">–</dd></div>
+        <div><dt>Slowest loop</dt><dd id="dvGap">–</dd></div>
+        <div><dt>Short passes caught</dt><dd id="dvCaught">–</dd></div>
+      </dl>
+    </section>
+  </div>
 </main>
+
+<nav class="tabs" aria-label="Sections"><div class="in">
+  <button type="button" data-tab="timer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="14" r="7"/><path d="M12 14l3-3M10 3h4M12 3v4"/></svg>Timer<span class="live hidden" id="tabLive"></span></button>
+  <button type="button" data-tab="results"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3"/></svg>Results<span class="badge hidden" id="tabBadge"></span></button>
+  <button type="button" data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Settings</button>
+</div></nav>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -270,6 +312,22 @@ const SOUND = {
   finish:  () => { tone(880, 0.1, 'square', 0.3); tone(1320, 0.35, 'square', 0.3, 0.15); buzz([100, 80, 300]); },
 };
 function buzz(p) { if (phoneSound && navigator.vibrate) navigator.vibrate(p); }
+
+/* ---------------- tabs ---------------- */
+let tab = 'timer';
+try { tab = localStorage.getItem('tab') || 'timer'; } catch (e) {}
+function showTab(t) {
+  tab = ['timer', 'results', 'settings'].includes(t) ? t : 'timer';
+  document.querySelectorAll('.tab').forEach(el => el.classList.toggle('on', el.id === 'tab-' + tab));
+  document.querySelectorAll('.tabs button').forEach(b => {
+    b.classList.toggle('on', b.dataset.tab === tab);
+    if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
+  try { localStorage.setItem('tab', tab); } catch (e) {}
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+showTab(tab);
 
 $('unlockBtn').onclick = () => { audio(); tone(880, 0.08, 'sine', 0.2); $('unlock').classList.add('hidden'); };
 
@@ -439,10 +497,36 @@ function renderStatic() {
   $('optTicks').checked = S.set.ticks;
   $('optBuzz').checked = S.set.buzz;
 
+  // Results tab: count on the tab, and a clear message where there are no results
+  $('tabBadge').textContent = S.runs > 99 ? '99+' : S.runs;
+  $('tabBadge').classList.toggle('hidden', !g || !S.runs);
+  $('tabLive').classList.toggle('hidden', !running);
+  $('resEmpty').classList.toggle('hidden', g);
+  if (!g) {
+    $('resEmptyTitle').textContent = f ? 'Results are on the start box' : 'No results in shot clock mode';
+    $('resEmptyText').textContent = f ? 'Open the start box’s Wi-Fi to see the times and the leaderboard.'
+                                      : 'Times are kept in Gate and Two boxes mode.';
+  }
+  // Timer tab: last run and best time at a glance
+  const last = g ? S.res.find(r => !r.x) : null;
+  $('glance').classList.toggle('hidden', !last);
+  if (last) {
+    const top = S.lb[0];
+    $('glLast').replaceChildren('Last: ', Object.assign(document.createElement('b'), { textContent: (last.n || 'No name') + ' ' + fmt(last.t) + ' s' }));
+    $('glBest').replaceChildren(S.best ? 'Best: ' : '', Object.assign(document.createElement('b'),
+      { textContent: S.best ? (top && top.t === S.best ? top.n + ' ' : '') + fmt(S.best) + ' s' : '' }));
+  }
+
+  // Settings tab: device details
   const up = S.up < 3600 ? Math.floor(S.up / 60) + ' min' : Math.floor(S.up / 3600) + ' h ' + Math.floor(S.up % 3600 / 60) + ' min';
-  $('diag').textContent = 'Box on for ' + up + ' · started ' + S.boots + '× · last start: ' + S.why +
-                          ' · phones connected: ' + S.clients +
-                          ' · slowest loop: ' + S.gap + ' ms · short passes caught: ' + S.caught;
+  $('dvBox').textContent = 'Box ' + S.box;
+  $('dvAddr').textContent = (S.box > 1 ? 'timer' + S.box : 'timer') + '.local';
+  $('dvUp').textContent = up;
+  $('dvBoots').textContent = S.boots + (S.boots === 1 ? ' time' : ' times');
+  $('dvWhy').textContent = S.why;
+  $('dvClients').textContent = S.clients;
+  $('dvGap').textContent = S.gap + ' ms';
+  $('dvCaught').textContent = S.caught;
   $('sensorDot').className = 'dot ' + (S.sensor ? 'hit' : 'on');
   $('sensorTxt').textContent = S.sensor ? 'Blocked' : 'Clear';
 }
