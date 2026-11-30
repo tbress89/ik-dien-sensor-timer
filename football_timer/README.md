@@ -288,6 +288,8 @@ Standby isn't saved: after a restart the box is ready again.
 
 1. Connect to the Wi-Fi **FootballTimer** (password `goal12345`). A second box is
    **FootballTimer2**, a third **FootballTimer3**, and so on.
+   Quicker: scan the **sticker** on the box with the phone camera and tap *Join*
+   (see [stickers](../stickers/README.md)).
 2. The timer opens by itself, like the sign-in page of hotel Wi-Fi.
    - **iPhone:** it opens in a small window. You can use the timer right there. To use it
      in Safari instead, tap **Cancel**, then **Use Without Internet**, and open

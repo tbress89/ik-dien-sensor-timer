@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Football Timer Stickers</title>
+<!-- QR codes are drawn by qrcodejs; open this page with internet on, then print. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+:root { --brand:#4E2F75; --brand-dark:#3A1F5C; --bg:#F5F3F7; --text:#1A1A2E; --muted:#666677; --line:#e6e1ec; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+
+/* ---- settings panel (not printed) ---- */
+.panel { max-width: 760px; margin: 24px auto; padding: 0 16px; }
+.panel h1 { font-size: 22px; margin: 0 0 4px; }
+.panel p { color: var(--muted); margin: 0 0 14px; }
+.boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.box { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: grid; gap: 8px; }
+.box h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0; }
+.box label { display: grid; grid-template-columns: 90px 1fr; align-items: center; gap: 8px; font-size: 14px; }
+.box input { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.actions { display: flex; gap: 10px; margin-top: 14px; align-items: center; flex-wrap: wrap; }
+.actions button { font: 600 15px inherit; font-family: inherit; padding: 10px 18px; border: 0; border-radius: 10px;
+  background: var(--brand); color: #fff; cursor: pointer; }
+.actions span { color: var(--muted); font-size: 13px; }
+
+/* ---- the A4 sheet ---- */
+.sheet { width: 210mm; min-height: 297mm; margin: 0 auto 40px; background: #fff; padding: 12mm;
+  display: grid; grid-template-columns: repeat(2, 72mm); gap: 10mm 14mm; justify-content: center; align-content: start;
+  box-shadow: 0 4px 20px rgba(0,0,0,.08); }
+.sticker { width: 72mm; height: 104mm; border-radius: 5mm; overflow: hidden; position: relative;
+  background: linear-gradient(160deg, var(--brand), var(--brand-dark)); color: #fff;
+  display: flex; flex-direction: column; align-items: center; padding: 6mm 5mm 5mm; text-align: center;
+  outline: .2mm dashed #bbb; outline-offset: 1.5mm; }
+.sticker .head { display: flex; align-items: center; gap: 3mm; }
+.sticker .head img { height: 13mm; }
+.sticker .name { font-size: 5.2mm; font-weight: 800; line-height: 1.1; text-align: left; }
+.sticker .name small { display: block; font-size: 3mm; font-weight: 600; opacity: .75; }
+.sticker .qr { margin-top: 4mm; background: #fff; border-radius: 3mm; padding: 2.5mm; width: 46mm; height: 46mm; }
+.sticker .qr canvas, .sticker .qr img { width: 100% !important; height: 100% !important; display: block; image-rendering: pixelated; }
+.sticker .scan { margin-top: 3mm; font-size: 4.2mm; font-weight: 800; }
+.sticker .wifi { margin-top: 1.5mm; font-size: 3mm; opacity: .85; line-height: 1.35; }
+.sticker .wifi b { font-family: ui-monospace, Menlo, monospace; font-weight: 600; }
+.sticker .alt { margin-top: auto; font-size: 2.8mm; opacity: .7; }
+
+@page { size: A4; margin: 0; }
+@media print {
+  body { background: #fff; }
+  .panel { display: none; }
+  .sheet { box-shadow: none; margin: 0; }
+  .sticker { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+</style>
+</head>
+<body>
+<div class="panel">
+  <h1>Football Timer stickers</h1>
+  <p>One sticker per box, plus a spare. Scanning the code joins the box's Wi-Fi, and the timer then opens by itself.
+     Changed a box's password? Change it here too and print again.</p>
+  <div class="boxes" id="boxes"></div>
+  <div class="actions">
+    <button type="button" onclick="window.print()">Print</button>
+    <span>Print at 100 % (no "fit to page"). Cut along the dashed lines. Outdoors: cover with clear tape or laminate.</span>
+  </div>
+</div>
+<div class="sheet" id="sheet"></div>
+
+<script>
+const LOGO = "data:image/png;base64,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";
+const BOXES = [
+  { number: 1, ssid: "FootballTimer",  password: "goal12345" },
+  { number: 2, ssid: "FootballTimer2", password: "goal12345" },
+];
+
+// Wi-Fi QR format (works with the iPhone and Android camera): WIFI:T:WPA;S:<name>;P:<password>;;
+// The characters \ ; , : " must be escaped with a backslash.
+const esc = (v) => v.replace(/([\\;,:"])/g, "\\$1");
+const wifiCode = (b) => "WIFI:T:WPA;S:" + esc(b.ssid) + ";P:" + esc(b.password) + ";;";
+const host = (b) => (b.number > 1 ? "timer" + b.number : "timer") + ".local";
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+function sticker(b) {
+  const s = el("div", "sticker");
+  const head = el("div", "head");
+  const img = el("img"); img.src = LOGO; img.alt = "IK DIEN";
+  const name = el("div", "name", "Football Timer" + (b.number > 1 ? " " + b.number : ""));
+  name.append(el("small", null, "Box " + b.number));
+  head.append(img, name);
+  const qr = el("div", "qr");
+  qr.dataset.code = wifiCode(b);
+  const wifi = el("div", "wifi");
+  wifi.append("Wi-Fi ", el("b", null, b.ssid), el("br"), "Password ", el("b", null, b.password));
+  s.append(head, qr, el("div", "scan", "Scan to connect"), wifi, el("div", "alt", "No pop-up? Open " + host(b)));
+  return s;
+}
+
+function render() {
+  const sheet = document.getElementById("sheet");
+  sheet.replaceChildren();
+  BOXES.forEach((b) => { sheet.append(sticker(b)); sheet.append(sticker(b)); });
+  sheet.querySelectorAll(".qr").forEach((q) => {
+    new QRCode(q, { text: q.dataset.code, width: 512, height: 512, colorDark: "#1A1A2E", colorLight: "#ffffff",
+                    correctLevel: QRCode.CorrectLevel.M });
+  });
+}
+
+function settings() {
+  const wrap = document.getElementById("boxes");
+  BOXES.forEach((b) => {
+    const card = el("div", "box");
+    card.append(el("h2", null, "Box " + b.number));
+    [["ssid", "Wi-Fi name"], ["password", "Password"]].forEach(([key, label]) => {
+      const l = el("label"); const input = el("input");
+      input.id = "box" + b.number + "-" + key; input.value = b[key];
+      input.addEventListener("input", () => { b[key] = input.value; render(); });
+      l.append(label, input); card.append(l);
+    });
+    wrap.append(card);
+  });
+}
+
+settings();
+if (window.QRCode) render();
+else document.getElementById("sheet").textContent = "The QR code library didn't load. Connect to the internet and reload.";
+</script>
+</body>
+</html>
