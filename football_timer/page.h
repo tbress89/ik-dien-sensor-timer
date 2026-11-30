@@ -184,6 +184,8 @@ button:disabled{opacity:.4}
   </section>
 
   <button id="startBtn" class="wide" data-cmd="start">Start by hand</button>
+
+  <div class="note" id="diag" style="text-align:center;margin-top:18px"></div>
 </main>
 
 <script>
@@ -340,14 +342,15 @@ function renderStatic() {
   $('standbyBtn').classList.toggle('wake', idle);
   $('big').classList.toggle('hidden', f);
 
-  const v = g ? S.set.gmin : S.set.dur;
+  const max = g ? S.gmax : S.max;
+  const v = pendVal !== null ? pendVal : g ? S.set.gmin : S.set.dur;
   $('durTitle').textContent = g ? 'Minimum time before finish' : 'Seconds to score';
   $('durVal').textContent = v;
   $('minus').disabled = running || v <= 1;
-  $('plus').disabled = running || v >= S.max;
+  $('plus').disabled = running || v >= max;
   $('lockNote').textContent = running ? 'Locked while the clock runs.'
-    : g ? 'The gate ignores the sensor this long after the start, so the player can pass through. Also on the knob (1–' + S.max + ' s).'
-        : 'You can also turn the knob on the box (1–' + S.max + ' s).';
+    : g ? 'The gate ignores the sensor this long after the start, so the player can pass through. Also on the knob (1–' + max + ' s).'
+        : '1–' + max + ' s. Hold + or − to go faster. Also on the knob of the box.';
   $('big').classList.toggle('gate', g);
   $('ticksRow').classList.toggle('hidden', g || f);
 
@@ -381,6 +384,9 @@ function renderStatic() {
   $('optTicks').checked = S.set.ticks;
   $('optBuzz').checked = S.set.buzz;
 
+  const up = S.up < 3600 ? Math.floor(S.up / 60) + ' min' : Math.floor(S.up / 3600) + ' h ' + Math.floor(S.up % 3600 / 60) + ' min';
+  $('diag').textContent = 'Box on for ' + up + ' · started ' + S.boots + '× · last start: ' + S.why +
+                          ' · phones connected: ' + S.clients;
   $('sensorDot').className = 'dot ' + (S.sensor ? 'hit' : 'on');
   $('sensorTxt').textContent = S.sensor ? 'Blocked' : 'Clear';
 }
@@ -466,8 +472,35 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-cmd]');
   if (b && !b.disabled) { audio(); cmd(b.dataset.cmd); }
 });
-$('minus').onclick = () => S && (gate() ? setting('gmin', S.set.gmin - 1) : setting('dur', S.set.dur - 1));
-$('plus').onclick  = () => S && (gate() ? setting('gmin', S.set.gmin + 1) : setting('dur', S.set.dur + 1));
+/* + / − : tap for one step, hold to keep going. The box gets the value once you let go,
+   so holding doesn't send (and save) every step. */
+let pendVal = null, pendTimer = null, holdTimer = null;
+function bump(d) {
+  if (!S || S.st === 'running') return;
+  const g = gate(), max = g ? S.gmax : S.max;
+  const cur = pendVal !== null ? pendVal : g ? S.set.gmin : S.set.dur;
+  pendVal = Math.min(max, Math.max(1, cur + d));
+  renderStatic();
+  clearTimeout(pendTimer);
+  pendTimer = setTimeout(() => {
+    const key = g ? 'gmin' : 'dur', val = pendVal;
+    req('/settings?' + key + '=' + val, { method: 'POST' })
+      .catch(() => setOnline(false))
+      .finally(() => { if (pendVal === val) pendVal = null; renderStatic(); });
+  }, 500);
+}
+function stopHold() { clearTimeout(holdTimer); clearInterval(holdTimer); holdTimer = null; }
+[['minus', -1], ['plus', 1]].forEach(([id, d]) => {
+  const b = $(id);
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    stopHold();
+    bump(d);
+    holdTimer = setTimeout(() => { holdTimer = setInterval(() => bump(d), 90); }, 400);
+  });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, stopHold));
+  b.addEventListener('click', e => { if (e.detail === 0) bump(d); });   // keyboard
+});
 document.querySelectorAll('#modeSeg button').forEach(b => {
   b.onclick = () => {
     if (b.disabled || !S) return;

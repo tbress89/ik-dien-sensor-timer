@@ -13,7 +13,7 @@
   On the box:
     - 1-digit 7-segment display: countdown (shot clock) / seconds counting up and
       the final time digit by digit (gate)
-    - Rotary encoder: turn = shot clock seconds (1-9) or gate minimum time (1-9),
+    - Rotary encoder: turn = shot clock seconds (1-60) or gate minimum time (1-9),
       press = standby / ready, hold 1 s = start by hand (for testing)
   On the phone (optional):
     - Connect to Wi-Fi "FootballTimer", open http://192.168.4.1
@@ -65,7 +65,8 @@ const bool SENSOR_USE_INTERNAL_PULLUP = false;
 // Turning the knob goes the wrong way? Set this to true.
 const bool ENCODER_REVERSE = false;
 
-const uint8_t  MAX_SECONDS       = 9;    // one digit -> 1..9 s
+const uint8_t  MAX_SHOT_SECONDS  = 60;   // shot clock: 1..60 s (the 1-digit display shows 9 until it's below 10)
+const uint8_t  MAX_GATE_MIN      = 9;    // gate: minimum time 1..9 s
 const uint32_t TRIGGER_STABLE_MS = 5;    // sensor must see something this long
 const uint32_t ARM_CLEAR_MS      = 1000; // sensor must be clear this long before it can trigger
 const uint32_t REARM_DELAY_MS    = 2500; // after time up, wait this long, then get ready again
@@ -395,6 +396,7 @@ void clearResults() {
 uint8_t& knobSetting() {
   return gateLike() ? cfg.gateMinS : cfg.durationS;
 }
+uint8_t knobMax() { return gateLike() ? MAX_GATE_MIN : MAX_SHOT_SECONDS; }
 
 // Shot clock: the coach saw a goal and tapped Goal on the phone. Stop the clock
 // without the time-up horn.
@@ -578,7 +580,7 @@ void handleInputs(uint32_t now) {
 
   if (steps != 0 && state != ST_RUNNING) {
     uint8_t& setting = knobSetting();
-    int v = constrain((int)setting + steps, 1, (int)MAX_SECONDS);
+    int v = constrain((int)setting + steps, 1, (int)knobMax());
     if (v != setting) {
       setting = v;
       adjustPending = true;
@@ -686,7 +688,7 @@ void updateDisplay() {
   }
 
   if (state != ST_RUNNING && adjustAt && now - adjustAt < ADJUST_SHOW_MS) {
-    segs = blinkFast ? DIGITS[knobSetting()] : SEG_BLANK;      // setting seconds
+    segs = blinkFast ? DIGITS[min(knobSetting(), (uint8_t)9)] : SEG_BLANK;   // setting seconds
   } else if (gateLike()) {
     switch (state) {
       case ST_IDLE:
@@ -714,7 +716,7 @@ void updateDisplay() {
         segs = SEG_P;
         break;
       case ST_ARMED:
-        segs = ready ? DIGITS[cfg.durationS] : SEG_DASH;       // "-" = clear the sensor
+        segs = ready ? DIGITS[min(cfg.durationS, (uint8_t)9)] : SEG_DASH;   // "-" = clear the sensor
         break;
       case ST_RUNNING: {
         uint32_t durMs = (uint32_t)cfg.durationS * 1000;
@@ -746,9 +748,9 @@ void loadSettings() {
   cfg.mode      = prefs.getUChar("mode", MODE_SHOT);
   cfg.gateMinS  = prefs.getUChar("gmin", 3);
   prefs.end();
-  if (cfg.durationS < 1 || cfg.durationS > MAX_SECONDS) cfg.durationS = 5;
+  if (cfg.durationS < 1 || cfg.durationS > MAX_SHOT_SECONDS) cfg.durationS = 5;
   if (cfg.mode > MODE_FINISH) cfg.mode = MODE_SHOT;
-  if (cfg.gateMinS < 1 || cfg.gateMinS > MAX_SECONDS) cfg.gateMinS = 3;
+  if (cfg.gateMinS < 1 || cfg.gateMinS > MAX_GATE_MIN) cfg.gateMinS = 3;
 }
 
 void saveSettings() {
@@ -772,6 +774,34 @@ const uint8_t  RUNS_VER   = 1;
 struct RunsHeader { uint32_t magic; uint8_t ver; uint8_t runSize; uint16_t count; uint32_t nextId; };
 
 bool fsOk = false;
+
+// ---- restart diagnostics: how often the box started, and why it last did ----
+uint32_t bootCount = 0;
+const char* resetWhy = "";
+
+const char* resetReasonName(esp_reset_reason_t r) {
+  switch (r) {
+    case ESP_RST_POWERON:  return "power on";
+    case ESP_RST_BROWNOUT: return "power dip (brownout)";
+    case ESP_RST_PANIC:    return "crash";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:      return "watchdog (froze)";
+    case ESP_RST_SW:       return "software restart";
+    case ESP_RST_EXT:      return "reset button";
+    case ESP_RST_USB:      return "USB";
+    default:               return "other";
+  }
+}
+
+void countBoot() {
+  resetWhy = resetReasonName(esp_reset_reason());
+  prefs.begin("ftimer", false);
+  bootCount = prefs.getUInt("boots", 0) + 1;
+  prefs.putUInt("boots", bootCount);
+  prefs.end();
+  Serial.printf("Start #%lu, reason: %s\n", (unsigned long)bootCount, resetWhy);
+}
 
 void loadRuns() {
   File f = LittleFS.open(RUNS_FILE, "r");
@@ -857,6 +887,10 @@ String stateJson() {
 
   j.reserve(600 + (shown + nLb) * 56);
   j += "{\"box\":"; j += BOX_NUMBER;
+  j += ",\"up\":"; j += millis() / 1000;
+  j += ",\"boots\":"; j += bootCount;
+  j += ",\"why\":\""; j += resetWhy; j += "\"";
+  j += ",\"clients\":"; j += WiFi.softAPgetStationNum();
   static const char* const MODE_NAMES[] = {"shot", "gate", "start", "finish"};
   j += ",\"mode\":\""; j += MODE_NAMES[cfg.mode];
   j += "\",\"st\":\""; j += stateName(state);
@@ -891,7 +925,8 @@ String stateJson() {
   j += ",\"rtt\":"; j += (int32_t)linkRtt;
   j += "}";
   j += ",\"dur\":";     j += durMs;
-  j += ",\"max\":";     j += MAX_SECONDS;
+  j += ",\"max\":";     j += MAX_SHOT_SECONDS;
+  j += ",\"gmax\":";    j += MAX_GATE_MIN;
   j += ",\"ev\":";      j += eventId;
   j += ",\"evt\":\"";   j += eventType;
   j += "\",\"set\":{\"dur\":"; j += cfg.durationS;
@@ -914,6 +949,11 @@ void handleCmd() {
     scoreGoal();
   } else if (c == "invalid") {
     toggleInvalid(server.arg("id").toInt());
+  } else if (c == "boots") {   // reset the restart counter
+    prefs.begin("ftimer", false);
+    prefs.putUInt("boots", 0);
+    prefs.end();
+    bootCount = 0;
   } else if (c == "clear") {
     clearResults();
   } else if (c == "test") {
@@ -930,10 +970,10 @@ void handleSettings() {
     sendJson(stateJson());
     return;
   }
-  if (server.hasArg("dur"))   cfg.durationS = constrain(server.arg("dur").toInt(), 1, (long)MAX_SECONDS);
+  if (server.hasArg("dur"))   cfg.durationS = constrain(server.arg("dur").toInt(), 1, (long)MAX_SHOT_SECONDS);
   if (server.hasArg("ticks")) cfg.ticks     = server.arg("ticks") == "1";
   if (server.hasArg("buzz"))  cfg.buzzer    = server.arg("buzz") == "1";
-  if (server.hasArg("gmin"))  cfg.gateMinS  = constrain(server.arg("gmin").toInt(), 1, (long)MAX_SECONDS);
+  if (server.hasArg("gmin"))  cfg.gateMinS  = constrain(server.arg("gmin").toInt(), 1, (long)MAX_GATE_MIN);
   if (server.hasArg("mode")) {
     String a = server.arg("mode");
     uint8_t m = a == "gate" ? MODE_GATE : a == "start" ? MODE_START : a == "finish" ? MODE_FINISH : MODE_SHOT;
@@ -963,6 +1003,7 @@ void setup() {
   buzzerWrite(false);
   digitalWrite(PIN_LED, HIGH);
   loadSettings();
+  countBoot();
   fsOk = LittleFS.begin(true);   // the very first start formats the storage (takes a few seconds)
   if (fsOk) {
     if (!LittleFS.exists(RUNS_FILE) && LittleFS.exists("/runs.tmp")) LittleFS.rename("/runs.tmp", RUNS_FILE);

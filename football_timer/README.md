@@ -9,7 +9,7 @@ Three modes, picked on the phone page:
 - **Two boxes:** one box is the start line, a second box is the finish line. For sprints
   (10, 20, 30 m) and one-way courses. The boxes talk to each other by radio.
 
-- **On the box:** a 1-digit display shows the seconds, a knob sets them (1–9 s), a buzzer beeps.
+- **On the box:** a 1-digit display shows the seconds, a knob sets them, a buzzer beeps.
 - **On the phone (optional):** live countdown, settings and a loud horn.
 - **Case:** a 3D-printable case is in [`../case`](../case/README.md).
 
@@ -164,13 +164,18 @@ The box remembers the mode, also after you turn it off.
 
 | Knob | Does |
 |---|---|
-| Turn | Set the seconds (1–9). Saved 2 seconds after you stop turning. |
+| Turn | Set the seconds (1–60). Saved 2 seconds after you stop turning. |
 | Press | Standby ↔ ready |
 | Hold 1 s | Start the timer by hand (handy for testing) |
 
 After time runs out, the box is ready again by itself after 2.5 seconds, as soon as nothing is in front of the sensor.
 
 **Beeps:** short beep = start, ticks on the last 3 seconds, long beep = time up. A tiny beep means the box is ready.
+
+**Seconds to score: 1 to 60.** Set them on the phone (hold **+** or **−** to go fast) or
+with the knob. The 1-digit display can't show more than 9: with a longer time it shows `9`
+until fewer than 10 seconds are left, then counts down as usual. The phone always shows the
+real time.
 
 **Goal button (coach).** While the countdown runs, the phone shows a big green **⚽ Goal!**
 button. Tap it when the ball goes in: the clock stops where it was, the time-up horn
